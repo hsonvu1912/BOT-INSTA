@@ -6,6 +6,8 @@ try { tokenReminder = require("./tokenReminder"); }
 catch { tokenReminder = require("../tokenReminder"); }
 const { startTokenReminder, registerTestTokenCommand, handleTestTokenSlash } = tokenReminder;
 
+const webDeploy = require("./webDeploy");
+
 const { Client, GatewayIntentBits } = require("discord.js");
 const { DateTime } = require("luxon");
 const { mustEnv } = require("./utils");
@@ -469,6 +471,10 @@ async function tick({ client, sheets, drive }) {
       }
     }
 
+    // 20/11/2026: drop Màu Mè hết bài chờ → tự chạy "Deploy & Cập nhật ảnh" cho website.
+    // Đặt SAU recovery để trạng thái trong `items` đã đúng. Việc phụ: không await, không ném lỗi.
+    webDeploy.reconcile({ client, items });
+
     const successKeys = new Set();
     for (const j of items) { if (j.status === "SUCCESS") successKeys.add(`${j.shop}::${canonSku(j.sku)}`); }
 
@@ -511,6 +517,7 @@ async function tick({ client, sheets, drive }) {
     if (retryable.length) console.log(`[TICK] ${due.length} due + ${retryable.length} retryable`);
 
     let consecutiveJobCount = 0;
+    const publishedRowNums = new Set(); // cho webDeploy: bài đăng xong trong tick này
 
     for (let jobIdx = 0; jobIdx < allJobs.length; jobIdx++) {
       const job = allJobs[jobIdx];
@@ -620,6 +627,9 @@ async function tick({ client, sheets, drive }) {
         } catch (khoErr) {
           if (channel) await channel.send(`✅ IG OK (${SHOP[job.shop].name}) | ${permalink}\n⚠️ Lỗi kho: ${khoErr.message}`).catch(() => {});
         }
+
+        publishedRowNums.add(job.rowNum);
+        webDeploy.afterPublish({ client, items, publishedRowNums, job });
 
         consecutiveJobCount++;
 
@@ -1135,6 +1145,7 @@ async function main() {
 
     setTimeout(() => startTokenReminder(client), 30000);
     registerTestTokenCommand(client);
+    webDeploy.init({ client });
 
     if (!global.__MEDIA_PROXY_STARTED__) {
       global.__MEDIA_PROXY_STARTED__ = true;
