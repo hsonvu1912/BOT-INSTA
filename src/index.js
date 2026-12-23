@@ -1036,7 +1036,7 @@ async function handleIgFolderSchedule(interaction, { sheets, drive }) {
         const skuResult = await findCaptionBySku({ sheets, shopKey, sku });
         if (!skuResult?.caption) throw new Error(`Không tìm caption SKU=${sku}`);
 
-        const mediaFiles = await listMediaFiles(drive, child.id, { skipLimitCheck: true });
+        const mediaFiles = await listMediaFiles(drive, child.id);
         const childFolderUrl = `https://drive.google.com/drive/folders/${child.id}`;
         // v8: bot đăng theo prioritizeVideosFirst (video lên slide 1) — thumbnail
         // sorter phải lấy đúng file đầu theo thứ tự ĐĂNG THẬT, không phải theo tên.
@@ -1266,5 +1266,5 @@ if (require.main === module) {
 // v8: export hàm thuần để test offline (không side-effect — main() chỉ chạy khi là entrypoint)
 module.exports = {
   canonSku, sortTabsNewestFirst, tabDateKey, withTimeout,
-  prioritizeVideosFirst, chunkLinesForDiscord, pickPostedValue, jobSkipReason, tick
+  prioritizeVideosFirst, chunkLinesForDiscord, pickPostedValue, jobSkipReason, tick, publishJob
 };

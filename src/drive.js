@@ -22,7 +22,10 @@ async function getFolderName(drive, folderId) {
   return r.data.name;
 }
 
-async function listMediaFiles(drive, folderId, { skipLimitCheck = false } = {}) {
+// Instagram API cho tối đa 20 ảnh/video mỗi carousel (tài liệu Meta, đọc 23/12/2026; trước là 10).
+const MAX_CAROUSEL_ITEMS = 20;
+
+async function listMediaFiles(drive, folderId) {
   const files = [];
   let pageToken = undefined;
 
@@ -47,8 +50,8 @@ async function listMediaFiles(drive, folderId, { skipLimitCheck = false } = {}) 
     throw new Error("Folder không có file .jpg/.jpeg hoặc .mp4");
   }
 
-  if (!skipLimitCheck && media.length > 10) {
-    throw new Error("Folder có hơn 10 media. API carousel chỉ cho tối đa 10.");
+  if (media.length > MAX_CAROUSEL_ITEMS) {
+    throw new Error(`Folder có ${media.length} ảnh/video. Instagram chỉ cho tối đa ${MAX_CAROUSEL_ITEMS} mỗi bài — bớt file rồi lên lịch lại.`);
   }
 
   // Enforce JPEG for images (IG content publishing notes JPEG). :contentReference[oaicite:11]{index=11}
