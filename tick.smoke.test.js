@@ -45,8 +45,8 @@ const intervals = [];
 global.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return 0; };
 
 /* ---------- Google Sheets gia ---------- */
-const COLS = "ABCDEFGHIJKLMNOPQ";
-const Q = [["created_at", "requester_id", "requester_tag", "shop", "scheduled_time", "folder_url", "folder_id", "sku", "channel_id", "status", "attempts", "last_error", "ig_media_id", "ig_permalink", "published_at", "batch_id", "first_media_id"]];
+const COLS = "ABCDEFGHIJKLMNOPQR";
+const Q = [["created_at", "requester_id", "requester_tag", "shop", "scheduled_time", "folder_url", "folder_id", "sku", "channel_id", "status", "attempts", "last_error", "ig_media_id", "ig_permalink", "published_at", "batch_id", "first_media_id", "media_plan"]];
 const vn = (minutesFromNow) => DateTime.now().setZone("Asia/Ho_Chi_Minh").plus({ minutes: minutesFromNow }).toISO();
 function addRow({ shop = "MAUME", sku, status = "PENDING", inMinutes = 60, batch = "", channel = "CH1", publishedMinAgo = null }) {
   Q.push([vn(-600 - Q.length), "U1", "user#1", shop, vn(inMinutes), "https://drive/f", "FOLDER_" + sku, sku, channel, status, "0", "", "", "", publishedMinAgo === null ? "" : vn(-publishedMinAgo), batch, "file1"]);
@@ -74,12 +74,12 @@ const fakeSheets = { spreadsheets: {
     get: async ({ range }) => {
       const one = /^QUEUE!A(\d+)$/.exec(range);
       if (one) return { data: { values: [[(Q[one[1] - 1] || [])[0] || ""]] } };
-      if (range === "QUEUE!A:Q") { queueReads++; return { data: { values: Q.map((r) => r.slice()) } }; }
+      if (range === "QUEUE!A:R") { queueReads++; return { data: { values: Q.map((r) => r.slice()) } }; }
       throw new Error("range la: " + range);
     },
     batchGet: async ({ spreadsheetId, ranges }) => ({ data: { valueRanges: ranges.map(() => ({ values: KHO[spreadsheetId] || [] })) } }),
     batchUpdate: async ({ requestBody }) => {
-      for (const d of requestBody.data) { const m = /^QUEUE!([A-Q])(\d+)$/.exec(d.range); Q[m[2] - 1][COLS.indexOf(m[1])] = d.values[0][0]; }
+      for (const d of requestBody.data) { const m = /^QUEUE!([A-R])(\d+)$/.exec(d.range); Q[m[2] - 1][COLS.indexOf(m[1])] = d.values[0][0]; }
       return {};
     },
     update: async ({ spreadsheetId, range, requestBody }) => { khoWrites.push({ spreadsheetId, range, value: requestBody.values[0][0] }); return {}; },

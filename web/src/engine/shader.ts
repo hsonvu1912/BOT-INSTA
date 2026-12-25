@@ -1,0 +1,236 @@
+// Shader dựng ảnh. Mọi phép tính ở KHÔNG GIAN TUYẾN TÍNH (ánh sáng thật), chỉ đổi về sRGB ở dòng cuối.
+//
+// Ảnh ra = món đồ (đã khử màu phông cũ ở mép) đặt trên nền mới × ánh sáng studio × BÓNG THẬT lấy từ ảnh gốc.
+
+export const VS = `#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv = vec2(aPos.x*.5+.5, .5-aPos.y*.5); gl_Position = vec4(aPos,0.,1.); }`;
+
+export const FS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+in vec2 vUv; out vec4 ra;
+
+uniform sampler2D uAnh, uPhong, uQuanh, uMat, uVan, uGan, uDuc;
+uniform float uBac;       // bậc thu nhỏ của ảnh để biết đang ở vùng mép / sợi mảnh
+uniform vec4 uCua;        // khung nhìn trên ảnh gốc: x, y, rộng, cao (tỉ lệ 0–1)
+uniform vec2 uCo;         // cỡ ảnh ra (px)
+uniform float uTi;        // cao / rộng
+uniform float uTiAnh;     // cao / rộng của ảnh gốc
+uniform vec2 uBuoc;       // 1 / cỡ ảnh gốc (px)
+uniform int uChat;        // loại chất liệu
+uniform vec3 uMau, uMau2, uMau3; // màu nền (tuyến tính)
+uniform vec3 uTuong;      // màu tường (khi có bàn + tường)
+uniform float uBan;       // 1 = bàn + tường, 0 = phông liền
+uniform float uYChan;     // vị trí mép bàn / chân tường, đơn vị = bề rộng ảnh
+uniform float uTam;       // y chân món đồ, cùng đơn vị
+uniform float uXTam;      // x tâm món đồ
+uniform float uCoVan;     // cỡ vân (1 = mặc định)
+uniform float uGoc;       // hạt giống vân
+uniform float uDen;       // hướng đèn −1…1
+uniform float uBong;      // độ đậm bóng (1 = như thật)
+uniform vec3 uCan;        // hệ số cân sáng / cân trắng cho món đồ
+uniform float uHat;       // màu nền hắt lên món đồ
+uniform float uXemGoc;    // 1 = chỉ vẽ ảnh gốc
+uniform float uTrong;     // 1 = đồ thuỷ tinh trong suốt
+uniform float uNet;       // nhấn nét kính: 1 = kính dày rõ nét sẵn, tới 4 = thành mỏng gần như vô hình
+uniform vec4 uVanK;       // ảnh bề mặt: cao/rộng, xoay 90° (0/1), độ tương phản vân, kiểu chi tiết mịn (0 không, 1 thớ gỗ, 2 vữa)
+uniform float uVanMau;    // 1 = nhuộm vân theo uMau, 0 = giữ nguyên màu ảnh bề mặt
+
+float sang(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+
+// ── nhiễu ──
+uvec2 tron(uvec2 v){ v=v*1664525u+1013904223u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; return v; }
+vec2 bam2(vec2 p){ uvec2 v=tron(uvec2(ivec2(floor(p))+ivec2(32768))); return vec2(v)/4294967295.; }
+float bam(vec2 p){ return bam2(p).x; }
+float nhieu(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);
+  return mix(mix(bam(i),bam(i+vec2(1,0)),f.x), mix(bam(i+vec2(0,1)),bam(i+vec2(1,1)),f.x), f.y); }
+// fbm có khử răng cưa: tầng nào mịn hơn 1 pixel thì tắt dần. fw = cỡ một pixel theo đơn vị vân.
+float may(vec2 p, vec2 fw, int tang){ float s=0., a=.5, t=0.; mat2 m=mat2(.8,.6,-.6,.8); float f=1.;
+  for(int i=0;i<8;i++){ if(i>=tang) break; float k=1.-smoothstep(.3,.75,f*max(fw.x,fw.y)); s+=a*mix(.5,nhieu(p),k); t+=a; a*=.5; p=m*p*2.03+17.3; f*=2.03; }
+  return s/t; }
+
+// ── chất liệu: trả về màu; cao = độ lồi lõm (để đèn quét tạo khối) ──
+struct Chat { vec3 mau; float cao; };
+
+Chat giay(vec2 p, vec2 fw){
+  float hat = may(p*420., fw*420., 2)-.5, xo = may(p*vec2(60.,90.), fw*90., 4)-.5;
+  return Chat(uMau*(1.+.016*xo+.028*hat), .00012*hat);
+}
+Chat lanh(vec2 p, vec2 fw){
+  const float F=330.;
+  p += .0016*(vec2(may(p*9.,fw*9.,3), may(p*9.+40.,fw*9.,3))-.5);
+  vec2 u=p*F, i=floor(u), f=fract(u);
+  // mỗi sợi một độ dày, một sắc; dọc theo sợi thay đổi chậm (sợi lanh thô không đều)
+  float dx=.62+.76*nhieu(vec2(i.x*7.1, u.y*.045)), dy=.62+.76*nhieu(vec2(u.x*.045, i.y*5.3+90.));
+  float sx=1.-pow(abs(2.*f.x-1.),2.2)/dx, sy=1.-pow(abs(2.*f.y-1.),2.2)/dy;
+  bool tren = mod(i.x+i.y,2.)<1.;
+  float c = tren ? max(sx, sy*.55) : max(sy, sx*.55);
+  float sac = tren ? nhieu(vec2(i.x*3.7,u.y*.03)+7.) : nhieu(vec2(u.x*.03,i.y*4.1)+31.);
+  float ro = 1.-smoothstep(.28,.62,F*max(fw.x,fw.y));
+  float vet = nhieu(vec2(p.x*3.,p.y*F*.35))*.5+nhieu(vec2(p.x*F*.35,p.y*3.))*.5-.5; // sợi thô nhìn từ xa
+  float roVet = 1.-smoothstep(.3,.8,F*.35*max(fw.x,fw.y));
+  float nep = may(p*vec2(1.7,2.6)+3., fw*2.6, 3)-.5;
+  float s = mix(.80, .52+.50*clamp(c,0.,1.), ro) * mix(1., .86+.28*sac, ro);
+  return Chat(uMau*s*1.22*(1.+.16*vet*roVet+.05*nep), .0006*clamp(c,0.,1.)*ro + .010*nep);
+}
+Chat terrazzo(vec2 p, vec2 fw){
+  vec3 m=uMau*(1.+.05*(may(p*140.,fw*140.,3)-.5)+.06*(may(p*3.,fw*3.,4)-.5));
+  for(int l=0;l<4;l++){
+    float F=l==0?20.:l==1?34.:l==2?62.:120., tl=l==0?.30:l==1?.38:l==2?.42:.40; vec2 u=p*F+float(l)*19.7, o=floor(u);
+    float d1=9.,d2=9.; vec2 id=vec2(0.);
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 c=o+vec2(x,y); vec2 h=bam2(c+float(l)*71.); vec2 e=c+.2+.6*h-u;
+      float g=6.28*h.y; e=mat2(cos(g),sin(g),-sin(g),cos(g))*e*vec2(.8+.5*h.x,1.25-.4*h.x);
+      float d=max(max(abs(e.x)*.95+abs(e.y)*.42,abs(e.y)*1.05),dot(e,vec2(-.62,.78))); if(d<d1){d2=d1;d1=d;id=c;} else if(d<d2) d2=d; }
+    vec2 h=bam2(id+300.+float(l)*13.); float co=step(h.x,tl); float mep=min(.22+.16*h.y-d1,(d2-d1)*.6);
+    float a=co*smoothstep(-.5*F*fw.x,.5*F*fw.x+.012,mep)*(1.-smoothstep(.35,.9,F*fw.x));
+    float k=fract(h.y*7.3+h.x*3.1);
+    vec3 hc=k<.30?uMau2:k<.55?uMau3:k<.75?mix(uMau3,vec3(.86,.84,.80),.75):k<.9?mix(uMau2,uMau,.55):mix(uMau3,vec3(.05),.6);
+    m=mix(m,hc*(.86+.28*may(u*2.2,vec2(F*fw.x*2.2),3)),a*.90);
+  }
+  return Chat(m,0.);
+}
+Chat anhVan(vec2 p, vec2 fw){
+  // vân gỗ mặc định chạy ngang ảnh; ảnh quét dọc thì xoay
+  vec2 u=mix(p,vec2(p.y,-p.x),uVanK.y), g=mix(fw,fw.yx,uVanK.y);
+  vec2 uk=vec2(u.x,u.y/uVanK.x), gk=vec2(g.x,g.y/uVanK.x);
+  vec3 t=textureGrad(uVan,uk,vec2(gk.x,0.),vec2(0.,gk.y)).rgb;
+  vec3 tb=textureLod(uVan,vec2(.5),12.).rgb;
+  vec3 k=t/max(tb,vec3(.01)); vec3 nhuom=uMau*pow(max(k,vec3(.02)),vec3(uVanK.z));
+  vec3 m=mix(t,nhuom,uVanMau); float cao=0.;
+  if(uVanK.w>1.5){                              // vữa: hạt mịn + mây loang rất nhẹ
+    float hat=may(p*260.,fw*260.,3)-.5, may1=may(p*2.3+3.,fw*2.3,5)-.5;
+    m*=1.+.10*hat+.14*may1; cao=.00030*hat+.0016*sang(k);
+  } else if(uVanK.w>.5){                        // gỗ: thớ mảnh và lỗ mạch dọc theo thớ, thứ mà ảnh quét 512 px không giữ được
+    float so=may(vec2(p.x*7.,p.y*330.),vec2(fw.x*7.,fw.y*330.),3)-.5;
+    float mach=smoothstep(.62,.82,may(vec2(p.x*22.,p.y*620.),vec2(fw.x*22.,fw.y*620.),2))*(1.-smoothstep(.3,.8,620.*fw.y));
+    m*=(1.+.20*so)*(1.-.20*mach);
+  }
+  return Chat(m,cao);
+}
+Chat chat(vec2 p, vec2 fw){
+  if(uChat==1) return lanh(p,fw); if(uChat==2) return terrazzo(p,fw); if(uChat==3) return anhVan(p,fw);
+  return giay(p,fw);
+}
+Chat chatCoKhoi(vec2 p, vec2 fw, out float khoi){
+  Chat c=chat(p,fw); khoi=1.;
+  if(uChat==1||(uChat==3&&uVanK.w>1.5)){ // đèn quét nghiêng ⇒ chỗ lồi sáng, chỗ lõm tối
+    float e=max(max(fw.x,fw.y)*1.2,.0008);
+    float hx=chat(p+vec2(e,0.),fw).cao-c.cao, hy=chat(p+vec2(0.,e),fw).cao-c.cao;
+    khoi=clamp(1.+(hx*-uDen*1.0+hy*.7)/e*.55, .72, 1.28);
+  }
+  return c;
+}
+
+vec3 veSrgb(vec3 c){ return mix(c*12.92, 1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055, step(.0031308,c)); }
+
+// Nền mới (chưa có bóng) tại điểm q (đơn vị = bề rộng ảnh, y xuống)
+vec3 nenMoi(vec2 q){
+  // bảng phối cảnh theo hàng: x = độ xa, y = quãng đường trên mặt nền, z = "là tường" 0–1, w = co giãn theo dọc
+  float r=clamp(q.y/uTi,0.,1.)*float(textureSize(uMat,0).y-1); int r0=int(floor(r)); int r1=min(r0+1,textureSize(uMat,0).y-1);
+  vec4 m=mix(texelFetch(uMat,ivec2(0,r0),0),texelFetch(uMat,ivec2(0,r1),0),fract(r));
+  float px=1./uCo.x;
+  vec2 p=vec2((q.x-uXTam)*m.x, m.y)/uCoVan+uGoc*vec2(13.7,7.9);
+  vec2 fw=vec2(m.x,m.w)*px/uCoVan;
+  float xaNet=mix(1.,3.,smoothstep(.15,.7,max(0.,uTam-q.y))); // phía xa hơi mất nét như ống kính thật
+  float khoi; Chat c=chatCoKhoi(p,fw*xaNet,khoi);
+  vec3 mau=c.mau*khoi;
+  // ánh sáng: đèn lớn một bên, sáng dần về phía đèn, tối nhẹ ở góc và phía trên tường
+  vec2 v=vec2(q.x-uXTam, q.y-(uTam-.18));
+  float quang=1.06+.10*uDen*v.x*1.4-.17*dot(v*vec2(.95,.72),v*vec2(.95,.72));
+  if(uBan>.5){
+    float tuong=1.-smoothstep(-.0045,.0045,q.y-uYChan);
+    float vt=may(q*2.2+uGoc*3.,vec2(px)*2.2,4)-.5;
+    vec3 tm=uTuong*(1.+.05*vt)*(1.-.10*smoothstep(0.,.9,uYChan-q.y));
+    tm*=1.-.16*exp(-max(0.,uYChan-q.y)/.035);              // tối nhẹ nơi tường gặp bàn
+    mau*=1.-.10*exp(-max(0.,q.y-uYChan)/.05);
+    mau=mix(mau,tm,tuong);
+  } else quang*=1.-.075*m.z;
+  return mau*max(quang,.5);
+}
+
+void main(){
+  vec2 uv=uCua.xy+vUv*uCua.zw;                 // toạ độ trên ảnh gốc
+  vec2 q=vec2(vUv.x,vUv.y*uTi);
+  vec2 kUv=clamp(uv,uBuoc,1.-uBuoc);
+  float trongKhung=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+  vec4 A=texture(uAnh,kUv); vec3 I=A.rgb;
+  if(uXemGoc>.5){ ra=vec4(mix(vec3(.93),veSrgb(I),trongKhung),1.); return; }
+  float a=A.a*trongKhung;
+  a=clamp((a-.07)/.86,0.,1.);
+  vec4 ph=texture(uPhong,kUv);                 // phông cũ (còn bóng) + hệ số bóng
+  float quanh=texture(uQuanh,kUv).r;
+  vec4 vung=texture(uDuc,kUv);                 // đục / trong, vùng đường cắt bỏ sót, bóng thô sau món đồ, bóng tiếp xúc
+  float trong=0.;                              // 1 = chỗ này là thuỷ tinh trong
+  if(uTrong>0.){
+    trong=1.-smoothstep(.3,.7,vung.r);
+    // sát ranh giới đục–trong: bản đồ vùng đục thô hơn ảnh, điểm nào y hệt phông cũ thì là kính chứ không phải kim loại
+    if(trong<1.){
+      vec3 le=abs(textureLod(uAnh,kUv,uBac*.45).rgb/max(ph.rgb,vec3(.02))-1.); float giong=1.-smoothstep(.04,.13,max(le.r,max(le.g,le.b)));
+      float giap=0.;
+      for(int k=0;k<8;k++){ float g=float(k)*.7854; vec2 o=kUv+vec2(cos(g),sin(g)/uTiAnh)*.011;
+        giap=max(giap,step(.5,textureLod(uAnh,o,1.).a)*(1.-smoothstep(.2,.5,texture(uDuc,o).r))); }
+      trong=max(trong,giong*giap);
+    }
+    trong*=uTrong;
+  }
+  // gọt viền: ở vùng mép và sợi mảnh, điểm nào còn y màu phông cũ thì không phải món đồ
+  vec4 gan=texture(uGan,kUv);
+  float moc=clamp(1.45*length(I-ph.rgb)/max(length(gan.rgb-ph.rgb),.02)-.12,0.,1.);
+  a=mix(a,min(a,moc),(1.-trong)*gan.a*(1.-smoothstep(.66,.95,textureLod(uAnh,kUv,uBac).a)));
+  a=max(a,smoothstep(.1,.6,vung.g)*moc*trongKhung);   // tay cầm, dây, quai mà đường cắt bỏ sót
+  vec2 ngoai=max(max(-uv,uv-1.),0.);            // khung mới rộng hơn ảnh gốc ⇒ bóng nhạt dần ra ngoài
+  float s=mix(ph.a,1.,smoothstep(0.,.14,length(ngoai)));
+
+  // bóng tiếp xúc ngay dưới chân; chân bằng thuỷ tinh cho ánh sáng lọt qua nên gần như không có
+  s*=1.-.5*vung.a*(1.-.8*uTrong*(1.-smoothstep(.3,.7,vung.r)))*(1.-smoothstep(0.,.05,length(ngoai)));
+
+  s=mix(s,1.,uBan*.85*(1.-smoothstep(uYChan-.05,uYChan+.02,q.y)));  // tường ở xa phía sau, không hứng bóng sàn
+
+  vec3 N0=nenMoi(q);
+  // bóng: nhân thẳng; phần rất tối giữ lại chút ánh hắt của chính màu nền
+  // nền sẫm hoặc có vân thì cùng một tỉ lệ bóng trông nhạt hơn trên giấy trắng ⇒ đậm thêm một chút
+  float sb=pow(clamp(s,.02,1.),uBong*(1.+(uChat==0?.2:.6)*(1.-smoothstep(.1,.8,sang(uMau)))));
+  vec3 N=N0*mix(vec3(sb),pow(vec3(sb),1.+.35*(1.-uMau/max(max(uMau.r,uMau.g),max(uMau.b,.02)))),.6);
+
+  // món đồ: gỡ phần phông cũ lẫn trong pixel mép rồi mới cân màu
+  vec3 F=a>.003?clamp((I-(1.-a)*ph.rgb)/max(a,.05),0.,1.):I;
+  float mep=smoothstep(1.,.55,quanh);
+  float day=smoothstep(uTam-.16,uTam+.01,q.y);
+  vec3 sac=uBan>.5?mix(uTuong,uMau,smoothstep(uYChan-.02,uYChan+.06,q.y)):uMau; sac/=max(sang(sac),.02); sac=mix(vec3(1.),clamp(sac,.4,1.9),.8);
+  vec3 D=F*uCan*mix(vec3(1.),sac,uHat*clamp(.55*mep+.40*day,0.,1.));
+  D=mix(D,1.-.16*exp(-(D-.84)/.16),step(.84,D));          // vùng sáng nén mềm, không cháy
+
+  // thuỷ tinh: ảnh gốc = phông cũ × độ truyền + đèn phản chiếu ⇒ giữ hai thứ đó, thay phông cũ bằng nền mới
+  if(trong>0.){
+    // chia cho phông SẠCH (không bóng): bóng thật nhìn xuyên qua đáy ly vẫn nằm trong T, không nhân bóng thêm lần nữa
+    vec3 pc=max(ph.rgb/max(vung.b,.1),vec3(.02)); float lp=sang(pc);
+    vec3 T=I/pc;
+    // khúc xạ: thành kính dày bẻ cong hoa văn nền. Độ dốc sáng tối của ảnh gốc cho biết mặt kính đang nghiêng về đâu
+    vec2 e=vec2(.0035,.0035/uTi)*vec2(uCua.z,uCua.w); float b=uBac*.5;
+    vec2 g=vec2(sang(textureLod(uAnh,kUv+vec2(e.x,0.),b).rgb)-sang(textureLod(uAnh,kUv-vec2(e.x,0.),b).rgb),
+                sang(textureLod(uAnh,kUv+vec2(0.,e.y),b).rgb)-sang(textureLod(uAnh,kUv-vec2(0.,e.y),b).rgb))/lp;
+    vec3 nk=nenMoi(q+clamp(g*.10,-.03,.03));
+    float ln=sang(nk), toi=1.-smoothstep(.02,.06,ln), vua=1.-smoothstep(.25,.75,ln);
+    // chỗ kính dày / nghiêng tối đi: nhân vào màu nền nên vẫn mang màu nền chứ không xám
+    vec3 tr=pow(clamp(T,0.,1.),vec3(mix(1.05,1.5,vua)+.5*(1.-smoothstep(.05,.2,ln))));
+    // thành mỏng gần như vô hình trên phông trắng: nhấn NÉT (viền, vành miệng) so với vùng quanh nó, không nhấn cả mảng kẻo nổi hạt màu
+    float net=(uNet-1.)*(.35+.65*vua);
+    float quanhNo=.25*(sang(textureLod(uAnh,kUv+e*vec2(1.5,.6),uBac).rgb)+sang(textureLod(uAnh,kUv+e*vec2(-1.5,-.6),uBac).rgb)
+                      +sang(textureLod(uAnh,kUv+e*vec2(-.6,1.5),uBac).rgb)+sang(textureLod(uAnh,kUv+e*vec2(.6,-1.5),uBac).rgb));
+    float nd=sang(texture(uAnh,kUv,.7).rgb)/max(quanhNo,.02);
+    tr*=pow(clamp(nd+.018,.3,1.),1.6*net);
+    // đèn phản chiếu: phần sáng hơn phông, tính theo khoảng còn lại tới trắng ⇒ trên nền nào cũng lên trắng đúng mức
+    float lm=mix(sang(I),sang(texture(uAnh,kUv,1.5).rgb),.5);
+    float hl=clamp((lm-lp)/max(1.-lp,.06),0.,1.); hl=hl*hl*(3.-2.*hl); hl=1.-pow(1.-hl,1.+.5*net);
+    vec3 K=nk*tr;
+    // nền rất tối thì chỗ dày không thể tối hơn nữa; ở studio nó bắt sáng viền ⇒ lật thành nét sáng
+    K+=toi*max(0.,.95-clamp(sang(T)*pow(clamp(nd+.018,.3,1.),1.2*net),0.,1.))*.42*uCan;
+    K=mix(K,vec3(1.),hl*.95)+.008;
+    D=mix(D,K,trong);
+  }
+  vec3 C=mix(N,D,a);
+  vec3 o=veSrgb(clamp(C,0.,1.));
+  // hạt rất nhẹ: chống vằn màu khi nén JPG
+  vec2 h=bam2(gl_FragCoord.xy+vec2(uGoc*91.,0.)); o+=(h.x+h.y-1.)*(1.2-.6*a)/255.;
+  ra=vec4(o,1.);
+}`;
