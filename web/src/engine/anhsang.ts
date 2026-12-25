@@ -11,7 +11,7 @@ const LE = 0.04;
 const CANH_MAX = 640;
 /** tỉ lệ ánh đèn ở chỗ mỏng nhất / dày nhất */
 const G_MONG = 0.03;
-const G_DAY = 0.55;
+const G_DAY = 0.8;
 /** độ đậm (so với chỗ đậm của món đồ) bắt đầu / hết tăng */
 const DAM_TU = 0.3;
 const DAM_DEN = 1.2;

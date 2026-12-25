@@ -248,7 +248,7 @@ void main(){
     if(coMau>0.){
       vec3 g=mix(texture(uSang,(kUv-uSangK.xy)/uSangK.zw).rgb,vec3(1.),hl*.9);   // chỗ sáng hơn cả phông chắc chắn là đèn
       // ánh đèn chạy vòng trong kính đi quãng dài hơn nên đậm màu hơn; nền càng sáng càng trả về đúng màu ảnh gốc
-      vec3 den=pow(max(T,vec3(0.)),vec3(mix(1.7,1.,smoothstep(.1,.6,ln))));
+      vec3 den=pow(max(T,vec3(0.)),vec3(mix(1.35,1.,smoothstep(.1,.6,ln))));
       K=mix(K,T*(1.-g)*nk+den*g*.8,coMau);
     }
     D=mix(D,K,trong);
