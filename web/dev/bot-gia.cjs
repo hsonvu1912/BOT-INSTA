@@ -72,8 +72,12 @@ function appsScriptGia() {
   let so = 0;
   const lapTep = (ds) => { let i = 0; return { hasNext: () => i < ds.length, next: () => ds[i++] }; };
   const mucTep = (id) => ({ getId: () => id, isTrashed: () => tep.get(id).rac });
+  const taoFolder = (ten, cha = null) => { const k = `F${++so}`; folder.set(k, { ten, cha, rac: false }); return mucFolder(k); };
+  const timFolder = (ten, cha) => lapTep([...folder].filter(([, f]) => f.ten === ten && (cha === undefined || f.cha === cha)).map(([k]) => mucFolder(k)));
   const mucFolder = (id) => ({
-    getId: () => id, isTrashed: () => folder.get(id).rac, addViewer: (e) => chiaSe.add(e),
+    getId: () => id, getName: () => folder.get(id).ten, isTrashed: () => folder.get(id).rac, addViewer: (e) => chiaSe.add(e),
+    getParents: () => lapTep(folder.get(id).cha ? [mucFolder(folder.get(id).cha)] : []),
+    getFoldersByName: (ten) => timFolder(ten, id), createFolder: (ten) => { if (g.chiXem) throw new Error('Access denied: DriveApp.'); return taoFolder(ten, id); },
     getFilesByName: (ten) => lapTep([...tep].filter(([, f]) => f.ten === ten && f.folder === id).map(([k]) => mucTep(k))),
     createFile: (b) => { const k = `GD${++so}`; tep.set(k, { ...b, rac: false, folder: id }); return mucTep(k); },
   });
@@ -82,7 +86,7 @@ function appsScriptGia() {
     Utilities: { base64Decode: (s) => [...new Int8Array(Buffer.from(s, 'base64'))], newBlob: (b, kieu, ten) => ({ bytes: Buffer.from(b), kieu, ten }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => nho.get(k) ?? null, setProperty: (k, v) => nho.set(k, v) }) },
-    DriveApp: { createFolder: (ten) => { const k = `F${++so}`; folder.set(k, { ten, rac: false }); return mucFolder(k); }, getFolderById: mucFolder },
+    DriveApp: { getFoldersByName: (ten) => timFolder(ten), getFolderById: mucFolder },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../apps-script/luu-anh-drive.gs'), 'utf8'), ngu);
   async function nhan(req, res) {
@@ -94,7 +98,11 @@ function appsScriptGia() {
     traLoi.set(String(g.luot), req.method === 'POST' ? ngu.doPost({ postData: { contents: Buffer.concat(than).toString() } }) : ngu.doGet());
     res.statusCode = 302; res.setHeader('location', `/script/echo/${g.luot}`); res.end();
   }
-  const g = { nhan, tep, chiaSe, folder, luot: 0, hong: 0 };
+  taoFolder('NỘI THẤT', taoFolder('Khác').getId()); // trùng tên nhưng nằm chỗ khác: không được đụng tới
+  const goc = taoFolder('1. Ảnh').getId();
+  taoFolder('NỘI THẤT'.normalize('NFD'), goc);
+  const duongDan = (id) => { const f = folder.get(id); return f.cha ? `${duongDan(f.cha)}/${f.ten}` : f.ten; };
+  const g = { nhan, tep, chiaSe, folder, duongDan, goc, luot: 0, hong: 0, chiXem: false };
   return g;
 }
 
@@ -114,5 +122,5 @@ async function chay(goc, opt = {}) {
   return { ...g, sv, daBao, url: sorterUrl('THU') };
 }
 
-module.exports = { chay };
+module.exports = { chay, appsScriptGia };
 if (require.main === module) chay(process.argv[2]).then(({ url }) => console.log(url));

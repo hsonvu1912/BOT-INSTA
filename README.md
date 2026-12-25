@@ -21,11 +21,11 @@ Thứ tự mặc định trong một bài: ảnh đầu tiên → video → các
 
 Tài khoản dịch vụ của bot không có dung lượng Drive nên không tự tạo file được. `apps-script/luu-anh-drive.gs` chạy bằng tài khoản của chủ Drive để tạo hộ:
 
-1. script.google.com → New project → dán cả file → Save.
+1. Đăng nhập bằng tài khoản **chủ** folder `1. Ảnh / NỘI THẤT`. script.google.com → New project → dán cả file → Save.
 2. Deploy → New deployment → Web app. Execute as: **Me**. Who has access: **Anyone**. Deploy, rồi cho phép quyền Drive.
-3. Chép link kết thúc bằng `/exec` vào biến `DRIVE_SAVE_URL`. Coi link này như mật khẩu.
+3. Mở link kết thúc bằng `/exec` trên trình duyệt: phải hiện "OK. Ảnh sẽ được lưu vào…". Rồi dán link đó vào biến `DRIVE_SAVE_URL`. Coi link này như mật khẩu.
 
-Lần lên lịch đầu, script tự tạo folder "Ảnh bìa đổi nền (bot insta)" và chia sẻ cho bot. Đổi tên hay dời folder đều được. Bot không tự xoá ảnh trong đó; đừng xoá ảnh của bài chưa đăng.
+Mở link lần đầu là script tạo folder `1. Ảnh / NỘI THẤT / ảnh thay nền` (hoặc dùng folder trùng tên đã có); lần lên lịch đầu nó tự chia sẻ folder cho bot. Đừng tạo folder con đặt tên theo SKU trong đó: website lấy ảnh theo tên folder. Đổi tên hay dời folder đều được. Bot không tự xoá ảnh trong đó; đừng xoá ảnh của bài chưa đăng.
 
 Lựa chọn của từng bài nằm ở cột R (`media_plan`) của sheet QUEUE; bot tự thêm cột này ở lần lên lịch đầu tiên.
 

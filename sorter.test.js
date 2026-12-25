@@ -176,7 +176,7 @@ const MA = "nen-" + "a".repeat(32), MA2 = "nen-" + "b".repeat(32);
     process.env.DRIVE_SAVE_URL = `http://localhost:${PORT}/script`;
     process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 = Buffer.from(JSON.stringify({ client_email: "ai-do@gmail.com" })).toString("base64");
     const r = await gui(MA3); assert.strictEqual(r.status, 502); assert(/chia sẻ folder đó cho ai-do@gmail.com/.test(r.error), r.error); assert.strictEqual(bot.script.chiaSe.size, 0);
-    for (const f of bot.script.folder.values()) f.rac = true;
+    for (const f of bot.script.folder.values()) if (f.ten === "ảnh thay nền") f.rac = true;
     process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 = Buffer.from(JSON.stringify({ client_email: "bot@du-an.iam.gserviceaccount.com" })).toString("base64");
   });
   await t("cất được, tên file có SKU, folder tự chia sẻ cho bot; gửi lại không tạo trùng; Google trục trặc một lượt thì tự thử lại", async () => {
@@ -184,6 +184,24 @@ const MA = "nen-" + "a".repeat(32), MA2 = "nen-" + "b".repeat(32);
     for (const ma of [MA3, MA3, MA4]) assert.strictEqual((await gui(ma, "TRĐE0312/../x")).status, 200);
     assert.deepStrictEqual([...bot.script.chiaSe], ["bot@du-an.iam.gserviceaccount.com"]);
     assert.deepStrictEqual(ten().slice(-2), [`TRĐE0312x ${MA3}.jpg`, `TRĐE0312x ${MA4}.jpg`]);
+    for (const f of bot.script.tep.values()) assert.strictEqual(bot.script.duongDan(f.folder).normalize("NFC"), "1. Ảnh/NỘI THẤT/ảnh thay nền");
+    assert.strictEqual([...bot.script.folder.values()].filter((f) => f.ten === "ảnh thay nền" && !f.rac).length, 1);
+  });
+  await t("mở link bằng trình duyệt: báo OK; cài nhầm tài khoản (không có folder cha) thì nói rõ và không tạo folder ở chỗ khác", async () => {
+    const mo = async () => (await fetch(process.env.DRIVE_SAVE_URL)).text();
+    assert(/^OK\. .*1\. Ảnh \/ NỘI THẤT \/ ảnh thay nền/.test(await mo()));
+    const khac = require("./web/dev/bot-gia.cjs").appsScriptGia(); khac.folder.get(khac.goc).ten = "Ảnh khác";
+    const sv = require("http").createServer(khac.nhan).listen(PORT + 1); const cu = process.env.DRIVE_SAVE_URL; process.env.DRIVE_SAVE_URL = `http://localhost:${PORT + 1}/script`;
+    const n = khac.folder.size, chu = await mo(), r = await gui(MA3); process.env.DRIVE_SAVE_URL = cu; sv.close();
+    assert(/^CHƯA ĐƯỢC\. Không thấy folder 1\. Ảnh \/ NỘI THẤT/.test(chu), chu); assert.strictEqual(r.status, 502); assert(/tài khoản chủ folder/.test(r.error)); assert.strictEqual(khac.folder.size, n);
+  });
+  await t("cài bằng tài khoản chỉ có quyền XEM folder: mở link là biết ngay. Mở link trước rồi bot mới gửi: folder vẫn được chia sẻ", async () => {
+    const khac = require("./web/dev/bot-gia.cjs").appsScriptGia(); khac.chiXem = true;
+    const sv = require("http").createServer(khac.nhan).listen(PORT + 2); const u = `http://localhost:${PORT + 2}/script`;
+    const mo = async () => (await fetch(u)).text(), chu = await mo(); assert(/^CHƯA ĐƯỢC\. Tài khoản cài script không có quyền/.test(chu), chu);
+    khac.chiXem = false; assert(/^OK/.test(await mo())); assert.strictEqual(khac.chiaSe.size, 0);
+    const r = await (await fetch(u, { method: "POST", body: JSON.stringify({ name: `A ${MA3}.jpg`, bot: "b@d.iam.gserviceaccount.com", data: JPG.toString("base64") }) })).json();
+    sv.close(); assert(r.id, r.error); assert.deepStrictEqual([...khac.chiaSe], ["b@d.iam.gserviceaccount.com"]);
   });
   await t("bot khởi động lại, đĩa trắng: vẫn đăng đúng ảnh đổi nền, lấy từ Drive", async () => {
     const r = await post("api/save", { posts: await bai({ AAA1: { order: [id("AAA1/2.jpg")], renders: { [id("AAA1/2.jpg")]: MA3 } } }) });
