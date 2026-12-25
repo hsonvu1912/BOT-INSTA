@@ -19,7 +19,9 @@ export interface Chung {
 export const CHUNG_DAU: Chung = { kieu: 'goc', cung: 'giay-kem', soLe: ['giay-kem', 'giay-gach'], canh: 'lien', bong: 1 };
 
 /** Đổi cách vẽ (shader, phân tích) thì tăng số này: ảnh làm bằng máy cũ sẽ được làm lại, bot không dùng lại nhầm. */
-export const DOI_MAY = 2;
+export const DOI_MAY = 3;
+/** Đời 3 chỉ đổi cách dựng kính có màu, mà kính có màu luôn do người dùng tự tick ⇒ ảnh đời 2 khác thì vẫn dùng được. */
+const conDung = (ui: ChonBai | null | undefined) => ui?.may === DOI_MAY || (ui?.may === 2 && ui.kinh !== true);
 
 /** Phần người dùng chọn cho một bài, cất cùng lịch đăng để mở lại còn nguyên. */
 export interface ChonBai {
@@ -45,7 +47,7 @@ export type LuuBai = { key: string; locked?: true; skip?: boolean; order?: strin
 
 export function tuMayChu(d: DotMay): { bai: Bai[]; chung: Chung } {
   const bai = d.posts.map(({ ui, skipped, locked, ...b }): Bai => ({ ...b, daLam: '', khoa: locked, bo: skipped, nen: ui?.nen ?? null, kinh: ui?.kinh ?? null, giu: ui?.giu ?? {}, net: ui?.net ?? {} }));
-  const mayMoi = new Set(d.posts.flatMap((p) => (p.ui?.may === DOI_MAY ? [p.key] : [])));
+  const mayMoi = new Set(d.posts.flatMap((p) => (conDung(p.ui) ? [p.key] : [])));
   const co = d.posts.find((p) => !p.skipped && p.ui?.chung)?.ui?.chung;
   const chung = { ...CHUNG_DAU, ...co };
   baiDang(bai).forEach((b, i) => {

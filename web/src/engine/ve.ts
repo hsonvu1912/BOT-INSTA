@@ -2,6 +2,7 @@
 import { hexTuyenTinh, MA_LOAI, type Loai, type Van } from './chatlieu';
 import type { Cua } from './khung';
 import { doSang } from './luoi';
+import type { AnhSang } from './anhsang';
 import type { PhanTichGon } from './goigon';
 import { bangPhoiCanh } from './phoicanh';
 import { FS, VS } from './shader';
@@ -41,6 +42,8 @@ export interface Goi {
   w: number;
   h: number;
   pt: PhanTichGon;
+  /** bản đồ ánh sáng đèn trong kính có màu, chỉ có khi cần */
+  sang?: { t: WebGLTexture; khung: AnhSang['khung'] };
 }
 
 export class MayVe {
@@ -124,8 +127,13 @@ export class MayVe {
     };
   }
 
+  napSang(g: Goi, s: AnhSang): void {
+    if (g.sang) this.gl.deleteTexture(g.sang.t);
+    g.sang = { t: this.tuDuLieu(s.du, s.canh, s.canh, this.gl.RGBA8, this.gl.RGBA), khung: s.khung };
+  }
+
   xa(g: Goi): void {
-    for (const t of [g.anh, g.phong, g.quanh, g.gan, g.duc]) this.gl.deleteTexture(t);
+    for (const t of [g.anh, g.phong, g.quanh, g.gan, g.duc, g.sang?.t]) if (t) this.gl.deleteTexture(t);
   }
 
   coVan(url: string): boolean {
@@ -206,6 +214,9 @@ export class MayVe {
     gl.uniform1f(this.u('uHat'), 0.35);
     gl.uniform1f(this.u('uTrong'), kieu.thuyTinh ? 1 : 0);
     gl.uniform1f(this.u('uNet'), Math.min(4, Math.max(1, 0.3 / Math.max(0.03, pt.netKinh))));
+    gl.uniform3fv(this.u('uKinh'), pt.sacKinh);
+    nut(8, 'uSang', g.sang?.t ?? g.duc);
+    gl.uniform4fv(this.u('uSangK'), g.sang?.khung ?? [0, 0, 0, 0]);
     gl.uniform1f(this.u('uXemGoc'), xemGoc ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

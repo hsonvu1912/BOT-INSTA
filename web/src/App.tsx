@@ -183,7 +183,7 @@ export function App() {
       </header>
       <main>
         {gio.tre && chuaLen && <p className="nhac">Giờ hẹn đã qua. Bài đầu sẽ đăng khoảng 2 phút sau khi bấm Lên lịch, các bài sau lùi theo.</p>}
-        {doiCu > 0 && !chuaLen && <p className="nhac">Máy cắt ảnh vừa được nâng cấp. Xem lại rồi bấm Cập nhật lịch để {doiCu} bài đã lên lịch dùng ảnh mới.</p>}
+        {doiCu > 0 && !chuaLen && <p className="nhac">Máy đổi nền vừa được nâng cấp. Xem lại rồi bấm Cập nhật lịch để {doiCu} bài đã lên lịch dùng ảnh mới.</p>}
         {mat > 0 && <p className="nhac">Ảnh đổi nền của {mat} bài không còn nữa. Bấm Lên lịch lần nữa để làm lại, không thì các bài đó sẽ không đăng.</p>}
         <DndContext
           sensors={sensors}

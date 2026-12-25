@@ -33,6 +33,9 @@ uniform float uHat;       // màu nền hắt lên món đồ
 uniform float uXemGoc;    // 1 = chỉ vẽ ảnh gốc
 uniform float uTrong;     // 1 = đồ thuỷ tinh trong suốt
 uniform float uNet;       // nhấn nét kính: 1 = kính dày rõ nét sẵn, tới 4 = thành mỏng gần như vô hình
+uniform vec3 uKinh;       // màu riêng của kính: lượng hút từng kênh ở chỗ dày (0 = kính không màu)
+uniform sampler2D uSang;   // kính có màu: tỉ lệ ánh sáng ĐÈN (không đến từ mặt bàn) ở từng điểm, xem anhsang.ts
+uniform vec4 uSangK;      // khung mà bản đồ đó phủ trên ảnh gốc: x, y, rộng, cao (rộng 0 = chưa có)
 uniform vec4 uVanK;       // ảnh bề mặt: cao/rộng, xoay 90° (0/1), độ tương phản vân, kiểu chi tiết mịn (0 không, 1 thớ gỗ, 2 vữa)
 uniform float uVanMau;    // 1 = nhuộm vân theo uMau, 0 = giữ nguyên màu ảnh bề mặt
 
@@ -123,6 +126,10 @@ Chat chatCoKhoi(vec2 p, vec2 fw, out float khoi){
 
 vec3 veSrgb(vec3 c){ return mix(c*12.92, 1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055, step(.0031308,c)); }
 
+// món đồ có phải kính CÓ MÀU không (0–1)
+float kinhMau(){ return uTrong*step(.001,uSangK.z)*smoothstep(.2,.6,length(uKinh)); }
+float moNen=1.;            // >1 = nhìn nền qua thành kính dày, vân bị nhoè đi
+
 // Nền mới (chưa có bóng) tại điểm q (đơn vị = bề rộng ảnh, y xuống)
 vec3 nenMoi(vec2 q){
   // bảng phối cảnh theo hàng: x = độ xa, y = quãng đường trên mặt nền, z = "là tường" 0–1, w = co giãn theo dọc
@@ -132,7 +139,7 @@ vec3 nenMoi(vec2 q){
   vec2 p=vec2((q.x-uXTam)*m.x, m.y)/uCoVan+uGoc*vec2(13.7,7.9);
   vec2 fw=vec2(m.x,m.w)*px/uCoVan;
   float xaNet=mix(1.,3.,smoothstep(.15,.7,max(0.,uTam-q.y))); // phía xa hơi mất nét như ống kính thật
-  float khoi; Chat c=chatCoKhoi(p,fw*xaNet,khoi);
+  float khoi; Chat c=chatCoKhoi(p,fw*xaNet*moNen,khoi);
   vec3 mau=c.mau*khoi;
   // ánh sáng: đèn lớn một bên, sáng dần về phía đèn, tối nhẹ ở góc và phía trên tường
   vec2 v=vec2(q.x-uXTam, q.y-(uTam-.18));
@@ -192,6 +199,10 @@ void main(){
   float sb=pow(clamp(s,.02,1.),uBong*(1.+(uChat==0?.2:.6)*(1.-smoothstep(.1,.8,sang(uMau)))));
   vec3 N=N0*mix(vec3(sb),pow(vec3(sb),1.+.35*(1.-uMau/max(max(uMau.r,uMau.g),max(uMau.b,.02)))),.6);
 
+  // kính có màu thì ánh sáng lọt qua nhuộm luôn vào bóng
+  float coMau=kinhMau();
+  N*=exp(-uKinh/max(length(uKinh),.5)*.75*coMau*(1.-sb)*(1.-smoothstep(.3,.7,vung.r)));
+
   // món đồ: gỡ phần phông cũ lẫn trong pixel mép rồi mới cân màu
   vec3 F=a>.003?clamp((I-(1.-a)*ph.rgb)/max(a,.05),0.,1.):I;
   float mep=smoothstep(1.,.55,quanh);
@@ -209,7 +220,14 @@ void main(){
     vec2 e=vec2(.0035,.0035/uTi)*vec2(uCua.z,uCua.w); float b=uBac*.5;
     vec2 g=vec2(sang(textureLod(uAnh,kUv+vec2(e.x,0.),b).rgb)-sang(textureLod(uAnh,kUv-vec2(e.x,0.),b).rgb),
                 sang(textureLod(uAnh,kUv+vec2(0.,e.y),b).rgb)-sang(textureLod(uAnh,kUv-vec2(0.,e.y),b).rgb))/lp;
-    vec3 nk=nenMoi(q+clamp(g*.10,-.03,.03));
+    if(coMau>0.){                                            // kính dày nhiều mặt cắt: độ dốc lấy rộng và mượt, kẻo vân gỗ gãy răng cưa
+      vec2 g2=vec2(0.); float b2=uBac*.9;
+      for(int k=1;k<=3;k++){ vec2 o=e*(1.+1.1*float(k)), c=e*.8*vec2(k==2?-1.:1.,k==3?-1.:1.);
+        g2+=vec2(sang(textureLod(uAnh,kUv+c+vec2(o.x,0.),b2).rgb)-sang(textureLod(uAnh,kUv+c-vec2(o.x,0.),b2).rgb),
+                 sang(textureLod(uAnh,kUv+c+vec2(0.,o.y),b2).rgb)-sang(textureLod(uAnh,kUv+c-vec2(0.,o.y),b2).rgb)); }
+      g2/=3.*lp; g=mix(g,g2*.4*smoothstep(.06,.3,length(g2)),coMau); // đáy phẳng thì vân nền vẫn thẳng
+    }
+    moNen=mix(1.,2.5,coMau); vec3 nk=nenMoi(q+clamp(g*.10,-.03,.03)); moNen=1.;
     float ln=sang(nk), toi=1.-smoothstep(.02,.06,ln), vua=1.-smoothstep(.25,.75,ln);
     // chỗ kính dày / nghiêng tối đi: nhân vào màu nền nên vẫn mang màu nền chứ không xám
     vec3 tr=pow(clamp(T,0.,1.),vec3(mix(1.05,1.5,vua)+.5*(1.-smoothstep(.05,.2,ln))));
@@ -226,10 +244,14 @@ void main(){
     // nền rất tối thì chỗ dày không thể tối hơn nữa; ở studio nó bắt sáng viền ⇒ lật thành nét sáng
     K+=toi*max(0.,.95-clamp(sang(T)*pow(clamp(nd+.018,.3,1.),1.2*net),0.,1.))*.42*uCan;
     K=mix(K,vec3(1.),hl*.95)+.008;
-    // kính MÀU đậm: ánh sáng còn vào từ mọi phía rồi tán ra trong lòng kính ⇒ giữ một phần màu riêng, kẻo lọ xanh đặt trên
-    // nền đỏ gạch thành màu bùn. Kính không màu thì độ rực gần 0 nên không đổi gì.
-    float ruc=1.-min(tr.r,min(tr.g,tr.b))/max(max(tr.r,max(tr.g,tr.b)),.02);
-    D=mix(D,K,trong*(1.-.5*smoothstep(.45,.95,ruc)));
+    // kính CÓ MÀU: không vẽ thêm màu nào. Phần ánh sáng từ mặt bàn thì đổi theo nền mới, phần từ đèn giữ nguyên như ảnh gốc.
+    if(coMau>0.){
+      vec3 g=mix(texture(uSang,(kUv-uSangK.xy)/uSangK.zw).rgb,vec3(1.),hl*.9);   // chỗ sáng hơn cả phông chắc chắn là đèn
+      // ánh đèn chạy vòng trong kính đi quãng dài hơn nên đậm màu hơn; nền càng sáng càng trả về đúng màu ảnh gốc
+      vec3 den=pow(max(T,vec3(0.)),vec3(mix(1.35,1.,smoothstep(.1,.6,ln))));
+      K=mix(K,T*(1.-g)*nk+den*g*.8,coMau);
+    }
+    D=mix(D,K,trong);
   }
   vec3 C=mix(N,D,a);
   vec3 o=veSrgb(clamp(C,0.,1.));

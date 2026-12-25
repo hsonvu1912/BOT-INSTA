@@ -45,9 +45,15 @@ describe('sửa đường cắt và đổi máy vẽ', () => {
 
   it('ảnh làm bằng máy đời cũ thì phải làm lại, kể cả lịch lưu từ trước khi có số đời máy', () => {
     expect(anhDoiCu(mo({ may: DOI_MAY }))).toBe(false);
-    expect(anhDoiCu(mo({ may: DOI_MAY - 1 }))).toBe(true);
+    expect(anhDoiCu(mo({ may: 1 }))).toBe(true);
     expect(anhDoiCu(mo({}))).toBe(true);
     expect(mo({}).net).toEqual({});
+  });
+  it('đời 2 sang đời 3: chỉ bài đã tick thuỷ tinh mới phải làm lại', () => {
+    expect(anhDoiCu(mo({ may: 2 }))).toBe(false);
+    expect(anhDoiCu(mo({ may: 2, kinh: false }))).toBe(false);
+    expect(anhDoiCu(mo({ may: 2, kinh: true }))).toBe(true);
+    expect(anhDoiCu(mo({ may: DOI_MAY, kinh: true }))).toBe(false);
   });
   it('quẹt thêm nét thì không dùng lại ảnh cũ nữa', () => {
     const b = mo({ may: DOI_MAY, net: { a: 'xAAAAAA' } });
