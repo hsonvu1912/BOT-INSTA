@@ -57,6 +57,11 @@ export interface PhanTich {
   tiTrong: number;
   /** nét kính (viền, chỗ dày) tối hơn phông bao nhiêu, 0–1. Ly thành mỏng rất mờ nét ⇒ lúc vẽ phải nhấn thêm */
   netKinh: number;
+  /**
+   * màu riêng của kính, tính theo LƯỢNG HÚT từng kênh ở chỗ dày của món đồ (kênh ít hút nhất = 0): kính hồng hút lục và
+   * lam. Độ truyền ở chỗ dày gấp `d` lần là exp(−d·sacKinh). Kính không màu ⇒ gần 0 cả ba.
+   */
+  sacKinh: [number, number, number];
   /** w·h: đường cắt làm mờ rộng — vùng quanh món đồ, dùng cho màu nền hắt lên mép */
   quanh: Float32Array;
   /** hộp ôm món đồ, theo tỉ lệ khung 0–1 */
@@ -366,6 +371,30 @@ function vungDucMau(T: Float32Array[], a: Float32Array, w: number, h: number): F
   const dam = lamMoCoTrong(la, a, w, h, w * 0.014);
   for (let i = 0; i < n; i++) dam[i] = muot(0.45, 0.6, dam[i]);
   return dam;
+}
+
+/** Xem `PhanTich.sacKinh`. Chỉ tính trên phần trong (duc thấp). */
+function sacCuaKinh(T: Float32Array[], a: Float32Array, duc: Float32Array): [number, number, number] {
+  const hut = (i: number) => {
+    const l = T.map((k) => -Math.log(Math.min(1, Math.max(0.03, k[i]))));
+    const it = Math.min(...l);
+    return l.map((x) => x - it);
+  };
+  const huong = [0, 0, 0];
+  for (let i = 0; i < a.length; i++) if (a[i] >= 0.9 && duc[i] < 0.3) hut(i).forEach((x, c) => (huong[c] += x));
+  const dai = Math.hypot(...huong);
+  if (!dai) return [0, 0, 0];
+  const bac = new Uint32Array(400); // 0–4, mỗi nấc 0,01
+  let n = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] < 0.9 || duc[i] >= 0.3) continue;
+    const d = hut(i).reduce((t, x, c) => t + (x * huong[c]) / dai, 0);
+    bac[Math.min(399, Math.max(0, Math.round(d * 100)))]++;
+    n++;
+  }
+  let k = 0;
+  for (let dem = 0; k < 399 && dem < n * 0.8; k++) dem += bac[k];
+  return huong.map((x) => ((x / dai) * k) / 100) as [number, number, number];
 }
 
 export function phanTich(anh: AnhNho): PhanTich {
@@ -709,6 +738,7 @@ export function phanTich(anh: AnhNho): PhanTich {
     bu,
     tiTrong,
     netKinh: netKinh / 100,
+    sacKinh: sacCuaKinh(T, a, duc),
     quanh: lamMo(a, w, h, w * 0.02),
     hop: { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h },
     cham,

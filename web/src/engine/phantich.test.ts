@@ -122,6 +122,7 @@ describe('thuỷ tinh', () => {
     expect(pt.duc[190 * W + 160]).toBeLessThan(0.1);
     expect(pt.duc[270 * W + 160]).toBeGreaterThan(0.9);
     expect(pt.tiTrong).toBeGreaterThan(0.4);
+    expect(Math.hypot(...pt.sacKinh)).toBeLessThan(0.1); // kính không màu
   });
   it('bóng sau món đồ và bóng tiếp xúc để riêng, không trộn sẵn vào bóng', () => {
     expect(pt.tiep.reduce((m, v) => Math.max(m, v), 0)).toBeGreaterThan(0.3);
@@ -143,5 +144,9 @@ describe('thuỷ tinh', () => {
     expect(pt.duc[250 * W + 135]).toBeLessThan(0.1);
     expect(pt.duc[162 * W + 160]).toBeGreaterThan(0.9);
     expect(pt.tiTrong).toBeLessThan(0.02);
+    // màu riêng của kính: hút lam nhiều nhất, rồi tới lục, đỏ lọt qua
+    expect(pt.sacKinh[0]).toBeCloseTo(0, 1);
+    expect(pt.sacKinh[1]).toBeGreaterThan(0.5);
+    expect(pt.sacKinh[2]).toBeGreaterThan(pt.sacKinh[1]);
   });
 });

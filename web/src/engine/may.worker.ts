@@ -77,6 +77,7 @@ function goiTrong(): Goi {
     duc: { w: 1, h: 1, du: new Uint8Array([0, 0, 255, 0]) },
     tiTrong: 0,
     netKinh: 0,
+    sacKinh: [0, 0, 0],
     hop: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.72 },
     cham: { trai: false, phai: false, tren: false, duoi: false },
     huongDen: 1,

@@ -206,6 +206,7 @@ export class MayVe {
     gl.uniform1f(this.u('uHat'), 0.35);
     gl.uniform1f(this.u('uTrong'), kieu.thuyTinh ? 1 : 0);
     gl.uniform1f(this.u('uNet'), Math.min(4, Math.max(1, 0.3 / Math.max(0.03, pt.netKinh))));
+    gl.uniform3fv(this.u('uKinh'), pt.sacKinh);
     gl.uniform1f(this.u('uXemGoc'), xemGoc ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
