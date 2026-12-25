@@ -12,6 +12,9 @@ const D = {
   khoa: <path d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z" />,
   trai: <path d="M14.5 5l-7 7 7 7" />,
   phai: <path d="M9.5 5l7 7-7 7" />,
+  co: <path d="M14.5 4.5l5 5L10 19l-5.5.5L5 14zM12 7l5 5" />,
+  tru: <path d="M5 12h14" />,
+  cong: <path d="M12 5v14M5 12h14" />,
   canh: <path d="M12 4l9 16H3zM12 10v4.5M12 17.4v.1" />,
 };
 export const Icon = ({ ten }: { ten: keyof typeof D }) => (

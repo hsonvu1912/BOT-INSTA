@@ -2,10 +2,10 @@ import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, us
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, DOT, type DotMay } from './api';
-import { baiDang, CHUNG_DAU, doiBia, gioDang, tuMayChu, type Bai, type Chung } from './bai';
+import { anhDoiCu, baiDang, CHUNG_DAU, doiBia, gioDang, tuMayChu, type Bai, type Chung } from './bai';
 import { Chon, mauHien, NenChung } from './BangMau';
 import { Hinh } from './Hinh';
-import { canTach, choTach, docKho, thuLai, useKho } from './kho';
+import { canTach, choTach, datNet, docKho, thuLai, useKho } from './kho';
 import { lenLich } from './luu';
 import { O } from './O';
 import { tinhHet } from './tinh';
@@ -21,7 +21,7 @@ const dauVet = (d: DotMay) => {
   for (const c of JSON.stringify(d.posts.map((p) => [p.key, p.time, p.status, p.media.map((m) => m.id), p.ui]))) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
   return h;
 };
-interface Nhap { dau: number; bai: Pick<Bai, 'key' | 'bo' | 'nen' | 'kinh' | 'giu' | 'media'>[]; chung: Chung; xem: string[] }
+interface Nhap { dau: number; bai: Pick<Bai, 'key' | 'bo' | 'nen' | 'kinh' | 'giu' | 'net' | 'media'>[]; chung: Chung; xem: string[] }
 function docNhap(dau: number): Nhap | null {
   try {
     const n = JSON.parse(localStorage.getItem(KHOA_NHAP) ?? 'null') as Nhap | null;
@@ -70,7 +70,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!dot) return;
-    const n: Nhap = { dau: dau.current, bai: bai.filter((b) => !b.khoa).map(({ key, bo, nen, kinh, giu, media }) => ({ key, bo, nen, kinh, giu, media })), chung, xem: [...daXem] };
+    const n: Nhap = { dau: dau.current, bai: bai.filter((b) => !b.khoa).map(({ key, bo, nen, kinh, giu, net, media }) => ({ key, bo, nen, kinh, giu, net, media })), chung, xem: [...daXem] };
     try {
       localStorage.setItem(KHOA_NHAP, JSON.stringify(n));
     } catch {
@@ -97,13 +97,15 @@ export function App() {
     const ds = [mo ? tinh.get(mo.key)?.id : null, ...[...tinh.values()].filter((t) => !t.san).map((t) => t.id)];
     return [...new Set(ds.filter((id) => !!id) as string[])];
   }, [tinh, mo]);
+  const net = useMemo(() => Object.assign({}, ...bai.map((b) => b.net)) as Record<string, string>, [bai]);
+  useEffect(() => datNet(net), [net]);
   const khoaHang = hangTach.join();
   useEffect(() => {
     if (dot?.canCut) canTach(khoaHang ? khoaHang.split(',') : []);
   }, [khoaHang, dot]);
 
   const tongTach = hangTach.length;
-  const daTach = hangTach.filter((id) => kho.tt.has(id) || kho.loi.has(id)).length;
+  const daTach = hangTach.filter((id) => kho.loi.has(id) || kho.tt.get(id)?.net === (net[id] ?? '')).length;
   const canXem = dang.flatMap((b) => { const t = tinh.get(b.key); return t?.id && t.canXem && !daXem.has(t.id) ? [{ key: b.key, id: t.id }] : []; });
 
   const sua = useCallback((key: string, moi: Partial<Bai> | ((b: Bai) => Partial<Bai>)) => setBai((ds) => ds.map((b) => (b.key === key ? { ...b, ...(typeof moi === 'function' ? moi(b) : moi) } : b))), []);
@@ -123,6 +125,7 @@ export function App() {
   const daSua = goc !== JSON.stringify([bai, chung]);
   const mat = conLai.filter((b) => b.lost).length;
   const chuaLen = conLai.some((b) => b.status !== 'PENDING' || b.lost);
+  const doiCu = conLai.filter(anhDoiCu).length;
 
   const bam = async () => {
     if (tien) return;
@@ -155,8 +158,8 @@ export function App() {
 
   const baiMo = mo ? dang.find((b) => b.key === mo.key) : undefined;
   const nut = (
-    <button className="nut chinh" disabled={!!tien || !bai.some((b) => !b.khoa) || (!daSua && !chuaLen)} onClick={() => void bam()}>
-      {tien || (!daSua && !chuaLen ? 'Đã lên lịch' : chuaLen ? `Lên lịch ${conLai.length} bài` : 'Cập nhật lịch')}
+    <button className="nut chinh" disabled={!!tien || !bai.some((b) => !b.khoa) || (!daSua && !chuaLen && !doiCu)} onClick={() => void bam()}>
+      {tien || (!daSua && !chuaLen && !doiCu ? 'Đã lên lịch' : chuaLen ? `Lên lịch ${conLai.length} bài` : 'Cập nhật lịch')}
     </button>
   );
   const soRieng = conLai.filter((b) => b.nen !== null).length;
@@ -180,6 +183,7 @@ export function App() {
       </header>
       <main>
         {gio.tre && chuaLen && <p className="nhac">Giờ hẹn đã qua. Bài đầu sẽ đăng khoảng 2 phút sau khi bấm Lên lịch, các bài sau lùi theo.</p>}
+        {doiCu > 0 && !chuaLen && <p className="nhac">Máy cắt ảnh vừa được nâng cấp. Xem lại rồi bấm Cập nhật lịch để {doiCu} bài đã lên lịch dùng ảnh mới.</p>}
         {mat > 0 && <p className="nhac">Ảnh đổi nền của {mat} bài không còn nữa. Bấm Lên lịch lần nữa để làm lại, không thì các bài đó sẽ không đăng.</p>}
         <DndContext
           sensors={sensors}

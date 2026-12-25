@@ -136,7 +136,8 @@ function cleanPlan(p, media, sku, driveOf) {
   }
   const drive = Object.fromEntries(Object.values(renders).map((r) => [r, driveOf(r)]).filter(([, id]) => id));
   const ui = p.ui && typeof p.ui === "object" ? p.ui : {};
-  if (JSON.stringify(ui).length > 4000) throw new UserError(`Lựa chọn của ${sku} quá dài.`);
+  // nét sửa đường cắt nằm trong ui; cả ô Google Sheet chỉ chứa được 50 000 ký tự
+  if (JSON.stringify(ui).length > 20000) throw new UserError(`Lựa chọn của ${sku} quá dài.`);
   return { v: 1, order: orderedMedia(media, { order, renders: {} }).map((f) => f.id), renders, ...(Object.keys(drive).length && { drive }), ui };
 }
 

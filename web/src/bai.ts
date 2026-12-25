@@ -18,6 +18,9 @@ export interface Chung {
 }
 export const CHUNG_DAU: Chung = { kieu: 'goc', cung: 'giay-kem', soLe: ['giay-kem', 'giay-gach'], canh: 'lien', bong: 1 };
 
+/** Đổi cách vẽ (shader, phân tích) thì tăng số này: ảnh làm bằng máy cũ sẽ được làm lại, bot không dùng lại nhầm. */
+export const DOI_MAY = 2;
+
 /** Phần người dùng chọn cho một bài, cất cùng lịch đăng để mở lại còn nguyên. */
 export interface ChonBai {
   /** null = theo mẫu chung */
@@ -26,9 +29,13 @@ export interface ChonBai {
   kinh: boolean | null;
   /** ảnh nào giữ nền gốc khi làm bìa; không có trong bảng = máy tự quyết theo chất lượng đường cắt */
   giu: Record<string, boolean>;
+  /** nét cọ sửa đường cắt, theo ảnh (xem engine/net.ts) */
+  net: Record<string, string>;
   chung?: Chung;
+  /** DOI_MAY lúc làm ảnh */
+  may?: number;
 }
-export interface Bai extends Omit<BaiMay, 'ui' | 'skipped' | 'locked'>, Omit<ChonBai, 'chung'> {
+export interface Bai extends Omit<BaiMay, 'ui' | 'skipped' | 'locked'>, Omit<ChonBai, 'chung' | 'may'> {
   khoa: boolean;
   bo: boolean;
   /** khoaNen lúc lên lịch lần trước; còn khớp thì dùng lại ảnh đã làm, khỏi tách nền lại */
@@ -37,17 +44,21 @@ export interface Bai extends Omit<BaiMay, 'ui' | 'skipped' | 'locked'>, Omit<Cho
 export type LuuBai = { key: string; locked?: true; skip?: boolean; order?: string[]; renders?: Record<string, string>; ui?: ChonBai };
 
 export function tuMayChu(d: DotMay): { bai: Bai[]; chung: Chung } {
-  const bai = d.posts.map(({ ui, skipped, locked, ...b }): Bai => ({ ...b, daLam: '', khoa: locked, bo: skipped, nen: ui?.nen ?? null, kinh: ui?.kinh ?? null, giu: ui?.giu ?? {} }));
+  const bai = d.posts.map(({ ui, skipped, locked, ...b }): Bai => ({ ...b, daLam: '', khoa: locked, bo: skipped, nen: ui?.nen ?? null, kinh: ui?.kinh ?? null, giu: ui?.giu ?? {}, net: ui?.net ?? {} }));
+  const mayMoi = new Set(d.posts.flatMap((p) => (p.ui?.may === DOI_MAY ? [p.key] : [])));
   const co = d.posts.find((p) => !p.skipped && p.ui?.chung)?.ui?.chung;
   const chung = { ...CHUNG_DAU, ...co };
   baiDang(bai).forEach((b, i) => {
-    if (Object.keys(b.renders).length && !b.lost) b.daLam = khoaNen(b, mauCua(chung, b, i), chung);
+    if (mayMoi.has(b.key) && Object.keys(b.renders).length && !b.lost) b.daLam = khoaNen(b, mauCua(chung, b, i), chung);
   });
   return { bai, chung };
 }
 
 /** Mọi thứ quyết định ảnh bìa đổi nền trông ra sao. */
-export const khoaNen = (b: Bai, mau: Mau, c: Chung) => JSON.stringify([mau, c.canh, c.bong, b.media[0]?.id, b.kinh, b.giu[b.media[0]?.id]]);
+export const khoaNen = (b: Bai, mau: Mau, c: Chung) => JSON.stringify([mau, c.canh, c.bong, b.media[0]?.id, b.kinh, b.giu[b.media[0]?.id], b.net[b.media[0]?.id]]);
+
+/** Bài đã lên lịch với ảnh làm bằng máy vẽ đời cũ: bấm Cập nhật lịch là có ảnh mới. */
+export const anhDoiCu = (b: Bai) => !b.khoa && !b.bo && !b.lost && !b.daLam && Object.keys(b.renders).length > 0;
 
 export const doiBia = (media: SlideMay[], id: string) => [...media.filter((m) => m.id === id), ...media.filter((m) => m.id !== id)];
 
@@ -64,7 +75,8 @@ export function mauCua(chung: Chung, b: Pick<Bai, 'nen'>, i: number): Mau {
 /** Đường cắt hỏng hoặc có thể mất một phần món đồ ⇒ mặc định không đổi nền ảnh đó. */
 export const catLoi = (tt: TomTat | undefined) => !!tt?.nhac.some((n) => n === 'cat-hong' || n === 'cat-thieu');
 
-export const giuGoc = (b: Bai, id: string, tt: TomTat | undefined) => b.giu[id] ?? catLoi(tt);
+/** Người dùng chưa chọn thì theo chất lượng đường cắt; đã tự tay sửa đường cắt tức là muốn đổi nền. */
+export const giuGoc = (b: Bai, id: string, tt: TomTat | undefined) => b.giu[id] ?? (!b.net[id] && catLoi(tt));
 
 /** CHỈ ẢNH BÌA được đổi nền; các ảnh sau giữ nguyên. null = không có gì để đổi (giữ nền gốc, hoặc bìa là video). */
 export function anhCanDoi(b: Bai, mau: Mau): string | null {

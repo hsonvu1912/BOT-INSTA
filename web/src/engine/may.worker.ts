@@ -6,10 +6,10 @@ import type { PhanTichGon } from './goigon';
 import { MayVe, type Goi, type KieuVe } from './ve';
 
 /** Phần kết quả phân tích mà giao diện cần (không có các mảng nặng). */
-export type TomTat = Omit<PhanTichGon, 'phong' | 'gan' | 'quanh' | 'duc'> & { rongGoc: number; caoGoc: number };
+export type TomTat = Omit<PhanTichGon, 'phong' | 'gan' | 'quanh' | 'duc'> & { rongGoc: number; caoGoc: number; /** nét sửa đường cắt đã tính vào */ net: string };
 
 export type Viec =
-  | { loai: 'nap'; id: string; anh: Blob; cat: Blob; pt: PhanTichGon }
+  | { loai: 'nap'; id: string; anh: Blob; cat: Blob; net: string; pt: PhanTichGon }
   | { loai: 've'; id: string; kieu: KieuVe; cua: Cua; rong: number; cao: number; goc?: boolean }
   | { loai: 'xuat'; id: string; kieu: KieuVe; cua: Cua; rong: number; cao: number; dinh: 'image/jpeg' | 'image/png' }
   | { loai: 'mau'; kieu: KieuVe; rong: number; cao: number }
@@ -22,6 +22,8 @@ const layMay = () => (may ??= new MayVe(canvas));
 interface Muc {
   anh: Blob;
   cat: Blob;
+  /** nét người dùng sửa đường cắt */
+  net: string;
   pt: PhanTichGon;
   /** bản nhỏ đang nằm trong card đồ hoạ */
   nho: Goi | null;
@@ -42,7 +44,7 @@ async function layNho(id: string): Promise<Goi> {
   if (!m) throw new Error('Ảnh chưa nạp');
   if (!m.nho) {
     const [a, c] = await haiAnh(m);
-    m.nho = layMay().nap(tronAnh(a, c, RONG_XEM), m.pt);
+    m.nho = layMay().nap(tronAnh(a, c, RONG_XEM, m.net), m.pt);
     a.close();
     c.close();
   }
@@ -93,7 +95,7 @@ async function lam(v: Viec): Promise<unknown> {
     case 'nap': {
       const cu = kho.get(v.id);
       if (cu?.nho) layMay().xa(cu.nho);
-      kho.set(v.id, { anh: v.anh, cat: v.cat, pt: v.pt, nho: null });
+      kho.set(v.id, { anh: v.anh, cat: v.cat, net: v.net, pt: v.pt, nho: null });
       return null;
     }
     case 've': {
@@ -107,7 +109,7 @@ async function lam(v: Viec): Promise<unknown> {
       if (!m) throw new Error('Ảnh chưa nạp');
       await napVan(v.kieu.van);
       const [a, c] = await haiAnh(m);
-      const g = layMay().nap(tronAnh(a, c, layMay().coMax), m.pt);
+      const g = layMay().nap(tronAnh(a, c, layMay().coMax, m.net), m.pt);
       a.close();
       c.close();
       try {
