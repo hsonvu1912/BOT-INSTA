@@ -15,7 +15,7 @@ async function maAnh(id: string, kieu: KieuVe, rong: number, cao: number) {
 
 export async function lenLich(bai: Bai[], chung: Chung, tinh: Map<string, Tinh>, tien: (xong: number, tong: number) => void) {
   const { tt } = docKho();
-  const viec = new Map<string, { id: string; kieu: KieuVe; rong: number; cao: number }>();
+  const viec = new Map<string, { id: string; sku: string; kieu: KieuVe; rong: number; cao: number }>();
   const renders = new Map<string, Record<string, string>>();
   for (const b of bai) {
     const k = tinh.get(b.key);
@@ -24,19 +24,19 @@ export async function lenLich(bai: Bai[], chung: Chung, tinh: Map<string, Tinh>,
     if (!k?.id || !k.kieu || k.san || !t || giuGoc(b, k.id, t)) continue;
     const { rong, cao } = coXuat(t);
     const ma = await maAnh(k.id, k.kieu, rong, cao);
-    viec.set(ma, { id: k.id, kieu: k.kieu, rong, cao });
+    viec.set(ma, { id: k.id, sku: b.sku, kieu: k.kieu, rong, cao });
     renders.set(b.key, { [k.id]: ma });
   }
   const hang = viec.size ? await api.thieu([...viec.keys()]) : [];
   const tong = hang.length;
   let xong = 0;
   tien(0, tong);
-  // thợ nền vẽ lần lượt; hai luồng để lúc gửi ảnh này thì vẽ sẵn ảnh kia
+  // thợ nền vẽ lần lượt; bốn luồng vì cất lên Drive mỗi ảnh mất vài giây
   await Promise.all(
-    [0, 1].map(async () => {
+    [0, 1, 2, 3].map(async () => {
       for (let ma = hang.shift(); ma; ma = hang.shift()) {
         const v = viec.get(ma)!;
-        await api.gui(ma, await xuatAnh(v.id, v.kieu, TRON, v.rong, v.cao));
+        await api.gui(ma, await xuatAnh(v.id, v.kieu, TRON, v.rong, v.cao), v.sku);
         tien(++xong, tong);
       }
     }),

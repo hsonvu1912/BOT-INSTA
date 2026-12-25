@@ -85,6 +85,7 @@ function createSorter({ sheets, drive, queueSheetId, shopName, onSaved, cancelle
     const { items } = await fetchAllJobs(sheets, { queueSheetId });
     const rows = items.filter((j) => j.batch_id === batchId);
     if (!rows.length) throw new UserError("Không tìm thấy đợt đăng này trong sheet QUEUE.", 404);
+    for (const r of rows) store.learn(parsePlan(r.media_plan));
     return rows;
   }
 
@@ -119,16 +120,18 @@ function createSorter({ sheets, drive, queueSheetId, shopName, onSaved, cancelle
     const lists = await pool(rows, 6, (r) => mediaOfFolder(r.folder_id, true));
     remember(batchId, lists);
     const now = Date.now();
+    const plans = rows.map((r) => parsePlan(r.media_plan));
+    const still = await store.present(drive, plans.flatMap((p) => Object.values(p?.renders ?? {})));
     const posts = rows.map((r, i) => {
-      const plan = parsePlan(r.media_plan);
+      const plan = plans[i];
       const renders = Object.entries(plan?.renders ?? {});
-      const kept = renders.filter(([, id]) => store.has("render", id));
+      const kept = renders.filter(([, id]) => still.has(id));
       return {
         key: rowKey(r), sku: r.sku, time: timeOf(r.scheduled_time), status: r.status, permalink: r.ig_permalink,
         locked: !isEditable(r, now), skipped: r.status.startsWith("CANCELLED"),
         media: orderedMedia(lists[i].files, plan).map((f) => ({ id: f.id, name: f.name, video: isVideoName(f.name) })),
         ui: plan?.ui ?? null, renders: Object.fromEntries(kept),
-        lost: kept.length < renders.length, // bot khởi động lại mà không có ổ lưu: phải làm lại ảnh đổi nền
+        lost: kept.length < renders.length, // ảnh đổi nền không còn (chưa nối Drive mà bot khởi động lại, hoặc bị xoá): phải làm lại
         error: lists[i].error ?? null,
       };
     }).sort((a, b) => a.time - b.time);
@@ -184,11 +187,11 @@ function createSorter({ sheets, drive, queueSheetId, shopName, onSaved, cancelle
     const rows = await batchRows(batchId);
     const lists = new Map();
     await pool(rows, 6, async (r) => lists.set(rowKey(r), await mediaOfFolder(r.folder_id)));
-    const updates = buildSave({ rows, posts: body.posts, mediaOf: (r) => lists.get(rowKey(r)).files, nowMs: Date.now() });
+    const updates = buildSave({ rows, posts: body.posts, mediaOf: (r) => lists.get(rowKey(r)).files, nowMs: Date.now(), driveOf: store.driveId });
     const bad = updates.find((u) => !u.skip && !lists.get(rowKey(u.row)).files.length);
     if (bad) throw new UserError(`Bài ${bad.row.sku} chưa đăng được: ${lists.get(rowKey(bad.row)).error || "folder trống"}. Sửa folder hoặc bỏ bài này.`);
     const renders = updates.flatMap((u) => u.renders);
-    if (renders.some((id) => !store.has("render", id))) throw new UserError("Bot thiếu vài ảnh đã đổi nền. Bấm Lên lịch lại lần nữa.", 409);
+    if ((await store.present(drive, renders)).size < new Set(renders).size) throw new UserError("Bot thiếu vài ảnh đã đổi nền. Bấm Lên lịch lại lần nữa.", 409);
     await Promise.all(renders.map((id) => store.touch(id)));
     // Tick có thể đang chạy: bài vừa bỏ thì chặn luôn trong RAM, bài lấy lại thì gỡ chặn
     for (const u of updates) { if (u.skip) cancelledRowNums.add(u.row.rowNum); else cancelledRowNums.delete(u.row.rowNum); }
@@ -199,25 +202,27 @@ function createSorter({ sheets, drive, queueSheetId, shopName, onSaved, cancelle
     json(res, { ok: true, kept: updates.filter((u) => !u.skip).length, skipped: updates.filter((u) => u.skip).length, notified });
   }
 
-  async function api(name, arg, batchId, req, res) {
+  async function api(name, arg, batchId, req, res, query) {
     const route = `${req.method} ${name}`;
     if (route === "GET batch") return apiBatch(batchId, res);
     if (route === "POST save") return apiSave(batchId, req, res);
     if (route === "POST missing") {
       const { ids } = await readJson(req);
-      return json(res, { missing: (Array.isArray(ids) ? ids : []).filter((id) => store.isRenderId(id) && !store.has("render", id)) });
+      const ask = (Array.isArray(ids) ? ids : []).filter(store.isRenderId);
+      const ok = await store.present(drive, ask);
+      return json(res, { missing: ask.filter((id) => !ok.has(id)) });
     }
     if (route === "PUT render") {
       if (!store.isRenderId(arg || "")) throw new UserError("Mã ảnh không hợp lệ.");
       const b = await readBody(req, MAX_RENDER_BYTES);
       const n = b.length;
       if (n < 1000 || b[0] !== 0xff || b[1] !== 0xd8 || b[n - 2] !== 0xff || b[n - 1] !== 0xd9) throw new UserError("Ảnh gửi lên không phải JPG còn nguyên vẹn.");
-      await store.write("render", arg, b);
+      await store.saveRender(drive, arg, b, query.get("sku"));
       return json(res, { ok: true });
     }
     if (route === "GET render") { // bài đã đăng / đang khoá: xem lại đúng bản đã đăng
-      const b = store.isRenderId(arg || "") ? await store.read("render", arg) : null;
-      if (!b) throw new UserError("Ảnh này không còn trên bot.", 404);
+      const b = store.isRenderId(arg || "") ? await store.readRender(drive, arg) : null;
+      if (!b) throw new UserError("Ảnh này không còn nữa.", 404);
       res.statusCode = 200; res.setHeader("Content-Type", "image/jpeg"); cacheable(res);
       return res.end(b);
     }
@@ -255,7 +260,7 @@ function createSorter({ sheets, drive, queueSheetId, shopName, onSaved, cancelle
     try {
       const batchId = url.searchParams.get("batch") || "";
       if (!signedOk(batchId, url.searchParams.get("k"))) throw new UserError("Link không đúng. Hãy mở lại link trong Discord.", 403);
-      await api(m[1], m[2], batchId, req, res);
+      await api(m[1], m[2], batchId, req, res, url.searchParams);
     } catch (e) {
       if (!(e instanceof UserError)) console.error(`[SORTER] ${req.method} ${url.pathname}: ${e.message}`);
       if (res.headersSent) return res.destroy();

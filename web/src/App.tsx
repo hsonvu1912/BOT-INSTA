@@ -180,7 +180,7 @@ export function App() {
       </header>
       <main>
         {gio.tre && chuaLen && <p className="nhac">Giờ hẹn đã qua. Bài đầu sẽ đăng khoảng 2 phút sau khi bấm Lên lịch, các bài sau lùi theo.</p>}
-        {mat > 0 && <p className="nhac">Bot khởi động lại nên mất ảnh đổi nền của {mat} bài. Bấm Lên lịch lần nữa để làm lại, không thì các bài đó sẽ không đăng.</p>}
+        {mat > 0 && <p className="nhac">Ảnh đổi nền của {mat} bài không còn nữa. Bấm Lên lịch lần nữa để làm lại, không thì các bài đó sẽ không đăng.</p>}
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -245,7 +245,7 @@ export function App() {
           {dot.canCut ? (
             <>
               <NenChung chung={chung} dat={(m) => setChung((c) => ({ ...c, ...m }))} soRieng={soRieng} onBoRieng={() => setBai((ds) => ds.map((b) => (b.khoa ? b : { ...b, nen: null })))} />
-              {!dot.persistent && tongTach > 0 && <p className="nhac">Bot chưa gắn ổ lưu. Nếu bot khởi động lại trước giờ đăng thì ảnh đổi nền bị mất, bài sẽ dừng lại và báo trong Discord.</p>}
+              {!dot.persistent && tongTach > 0 && <p className="nhac">Bot chưa nối với folder Drive (biến DRIVE_SAVE_URL). Nếu bot khởi động lại trước giờ đăng thì ảnh đổi nền bị mất, bài sẽ dừng lại và báo trong Discord.</p>}
             </>
           ) : (
             <p className="nhac">Chưa đổi nền được: bot thiếu mật khẩu tool poster (biến POSTER_APP_PASSWORD). Xếp bài và chọn ảnh bìa vẫn dùng bình thường.</p>

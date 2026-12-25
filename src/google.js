@@ -1,6 +1,12 @@
 const { google } = require("googleapis");
 const { mustEnv } = require("./utils");
 
+/** Email tài khoản dịch vụ của bot ("" nếu chưa cấu hình), để chia sẻ folder Drive cho nó. */
+function botEmail() {
+  try { return JSON.parse(Buffer.from(process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 || "", "base64").toString("utf8")).client_email || ""; }
+  catch { return ""; }
+}
+
 function getGoogleAuth() {
   const b64 = mustEnv("GOOGLE_SERVICE_ACCOUNT_JSON_BASE64");
   const json = JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
@@ -32,4 +38,4 @@ async function getClients() {
   };
 }
 
-module.exports = { getClients };
+module.exports = { getClients, botEmail };

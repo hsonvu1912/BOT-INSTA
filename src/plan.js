@@ -29,7 +29,9 @@ function parsePlan(cell) {
   if (!p || p.v !== 1 || !Array.isArray(p.order)) return null;
   const renders = {};
   for (const [id, r] of Object.entries(p.renders || {})) if (FILE_ID.test(id) && RENDER_ID.test(r)) renders[id] = r;
-  return { v: 1, order: p.order.filter((id) => FILE_ID.test(id)), renders, ui: p.ui && typeof p.ui === "object" ? p.ui : {} };
+  const drive = {}; // mã ảnh đổi nền → file của nó trên Drive
+  for (const [r, id] of Object.entries(p.drive || {})) if (RENDER_ID.test(r) && FILE_ID.test(id)) drive[r] = id;
+  return { v: 1, order: p.order.filter((id) => FILE_ID.test(id)), renders, drive, ui: p.ui && typeof p.ui === "object" ? p.ui : {} };
 }
 
 /**
@@ -80,8 +82,9 @@ function liveSlots(slots, nowMs) {
  * @param rows   dòng của batch, vừa đọc lại từ sheet
  * @param posts  [{ key, skip, order, renders, ui }] theo thứ tự đăng
  * @param mediaOf (row) => danh sách file thật của bài
+ * @param driveOf (mã ảnh đổi nền) => id file trên Drive, nếu cất ở Drive
  */
-function buildSave({ rows, posts, mediaOf, nowMs }) {
+function buildSave({ rows, posts, mediaOf, nowMs, driveOf = () => undefined }) {
   const byKey = new Map(rows.map((r) => [rowKey(r), r]));
   const seen = new Set();
   const picked = [];
@@ -109,7 +112,7 @@ function buildSave({ rows, posts, mediaOf, nowMs }) {
   const updates = [];
   kept.forEach(({ p, row }, i) => {
     const media = mediaOf(row);
-    const plan = cleanPlan(p, media, row.sku);
+    const plan = cleanPlan(p, media, row.sku, driveOf);
     updates.push({ row, skip: false, renders: Object.values(plan.renders), patch: {
       scheduled_time: slots[i], status: "PENDING", attempts: 0, last_error: "",
       first_media_id: orderedMedia(media, plan)[0]?.id || "", media_plan: JSON.stringify(plan),
@@ -121,7 +124,7 @@ function buildSave({ rows, posts, mediaOf, nowMs }) {
   return updates;
 }
 
-function cleanPlan(p, media, sku) {
+function cleanPlan(p, media, sku, driveOf) {
   const ids = new Set(media.map((f) => f.id));
   const order = Array.isArray(p.order) ? p.order.filter((id) => ids.has(id)) : [];
   if (new Set(order).size !== order.length) throw new UserError(`Thứ tự ảnh của ${sku} bị lặp.`);
@@ -131,9 +134,10 @@ function cleanPlan(p, media, sku) {
     if (!RENDER_ID.test(r)) throw new UserError(`Mã ảnh đổi nền của ${sku} không hợp lệ.`);
     renders[id] = r;
   }
+  const drive = Object.fromEntries(Object.values(renders).map((r) => [r, driveOf(r)]).filter(([, id]) => id));
   const ui = p.ui && typeof p.ui === "object" ? p.ui : {};
   if (JSON.stringify(ui).length > 4000) throw new UserError(`Lựa chọn của ${sku} quá dài.`);
-  return { v: 1, order: orderedMedia(media, { order, renders: {} }).map((f) => f.id), renders, ui };
+  return { v: 1, order: orderedMedia(media, { order, renders: {} }).map((f) => f.id), renders, ...(Object.keys(drive).length && { drive }), ui };
 }
 
 /** Nhận diện dòng kể cả khi sheet bị chèn / xoá hàng: giờ tạo (tới mili giây) + folder. */

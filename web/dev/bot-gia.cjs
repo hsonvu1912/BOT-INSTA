@@ -4,6 +4,7 @@
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const vm = require('vm');
 
 const PORT = +process.env.PORT || 5241;
 Object.assign(process.env, { MEDIA_PROXY_TOKEN: 'gia', PUBLIC_BASE_URL: `http://localhost:${PORT}`, POSTER_BASE_URL: `http://localhost:${PORT}/poster` });
@@ -39,6 +40,11 @@ function theGioiGia(goc, { gio = Date.now() + 3600e3 } = {}) {
       return { data: { files: f.map((name) => ({ id: ma(path.join(d, name)), name, mimeType: kieu(name) })) } };
     },
     get: async ({ fileId, alt }, opt) => {
+      if (fileId.startsWith('GD')) { // file do Apps Script tạo
+        const f = script.tep.get(fileId);
+        if (!f || !script.chiaSe.size) throw Object.assign(new Error('File not found'), { code: 404 });
+        return { status: 200, headers: {}, data: alt === 'media' ? f.bytes : { id: fileId, name: f.ten, trashed: f.rac } };
+      }
       const f = tep(fileId);
       if (alt !== 'media') return { data: { id: fileId, name: path.basename(f), mimeType: kieu(f), size: String(fs.statSync(f).size) } };
       const size = fs.statSync(f).size;
@@ -48,6 +54,7 @@ function theGioiGia(goc, { gio = Date.now() + 3600e3 } = {}) {
       return { status: m ? 206 : 200, headers: { 'content-length': String(den - tu + 1), ...(m && { 'content-range': `bytes ${tu}-${den}/${size}` }) }, data: fs.createReadStream(f, { start: tu, end: den }) };
     },
   } };
+  const script = appsScriptGia();
   const poster = (req, res) => {
     const m = /^\/poster\/api\/cut\/([\w-]+)/.exec(req.url);
     if (!m) { res.setHeader('set-cookie', 'poster_auth=abc123; Path=/'); res.statusCode = 303; return res.end(); }
@@ -56,7 +63,39 @@ function theGioiGia(goc, { gio = Date.now() + 3600e3 } = {}) {
     if (!fs.existsSync(f)) { res.statusCode = 502; return res.end('{}'); }
     setTimeout(() => { res.setHeader('content-type', 'image/png'); fs.createReadStream(f).pipe(res); }, 250);
   };
-  return { sheets, drive, poster, bang, lenh, ma };
+  return { sheets, drive, poster, script, bang, lenh, ma };
+}
+
+/** Chạy THẬT apps-script/luu-anh-drive.gs với DriveApp giả; trả lời qua một lần chuyển hướng y như Google. */
+function appsScriptGia() {
+  const tep = new Map(), chiaSe = new Set(), nho = new Map(), traLoi = new Map(), folder = new Map();
+  let so = 0;
+  const lapTep = (ds) => { let i = 0; return { hasNext: () => i < ds.length, next: () => ds[i++] }; };
+  const mucTep = (id) => ({ getId: () => id, isTrashed: () => tep.get(id).rac });
+  const mucFolder = (id) => ({
+    getId: () => id, isTrashed: () => folder.get(id).rac, addViewer: (e) => chiaSe.add(e),
+    getFilesByName: (ten) => lapTep([...tep].filter(([, f]) => f.ten === ten && f.folder === id).map(([k]) => mucTep(k))),
+    createFile: (b) => { const k = `GD${++so}`; tep.set(k, { ...b, rac: false, folder: id }); return mucTep(k); },
+  });
+  const ngu = vm.createContext({
+    ContentService: { MimeType: { JSON: 'application/json' }, createTextOutput: (s) => ({ s, kieu: 'text/plain', setMimeType(k) { this.kieu = k; return this; } }) },
+    Utilities: { base64Decode: (s) => [...new Int8Array(Buffer.from(s, 'base64'))], newBlob: (b, kieu, ten) => ({ bytes: Buffer.from(b), kieu, ten }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => nho.get(k) ?? null, setProperty: (k, v) => nho.set(k, v) }) },
+    DriveApp: { createFolder: (ten) => { const k = `F${++so}`; folder.set(k, { ten, rac: false }); return mucFolder(k); }, getFolderById: mucFolder },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../apps-script/luu-anh-drive.gs'), 'utf8'), ngu);
+  async function nhan(req, res) {
+    const m = /^\/script\/echo\/(\d+)/.exec(req.url);
+    if (m) { const r = traLoi.get(m[1]); res.setHeader('content-type', r.kieu); return res.end(r.s); }
+    if (g.hong > 0) { g.hong--; res.setHeader('content-type', 'text/html'); return res.end('<html>Sorry, unable to open the file at this time.</html>'); }
+    const than = []; for await (const c of req) than.push(c);
+    g.luot++;
+    traLoi.set(String(g.luot), req.method === 'POST' ? ngu.doPost({ postData: { contents: Buffer.concat(than).toString() } }) : ngu.doGet());
+    res.statusCode = 302; res.setHeader('location', `/script/echo/${g.luot}`); res.end();
+  }
+  const g = { nhan, tep, chiaSe, folder, luot: 0, hong: 0 };
+  return g;
 }
 
 async function chay(goc, opt = {}) {
@@ -66,6 +105,7 @@ async function chay(goc, opt = {}) {
   const sv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname.startsWith('/poster/')) return g.poster(req, res);
+    if (u.pathname.startsWith('/script')) return g.script.nhan(req, res);
     if (u.pathname === '/bang') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ bang: g.bang, lenh: g.lenh, daBao })); }
     if (u.pathname.startsWith(PREFIX)) return sorter.handle(req, res, u);
     res.statusCode = 404; res.end();

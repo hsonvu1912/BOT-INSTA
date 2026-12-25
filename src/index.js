@@ -276,6 +276,7 @@ async function prefetchAllMedia(drive, mediaFiles) {
 // ===== Publish =====
 async function publishJob({ shopKey, caption, mediaFiles, drive, plan = null }) {
   const cfg = SHOP[shopKey];
+  renderStore.learn(plan);
   const ordered = orderedMedia(mediaFiles, plan); // ảnh bìa + bản đổi nền chọn ở trang sắp xếp
 
   // Prefetch tất cả vào RAM
@@ -1159,7 +1160,7 @@ async function main() {
       });
       renderStore.cleanup().catch(() => {});
       setInterval(() => renderStore.cleanup().catch(() => {}), 24 * 60 * 60 * 1000);
-      if (!renderStore.persistent()) console.warn("[SORTER] Chưa gắn Volume: bot khởi động lại là mất ảnh đã đổi nền");
+      if (!renderStore.persistent()) console.warn("[SORTER] Chưa nối folder Drive (DRIVE_SAVE_URL): bot khởi động lại là mất ảnh đã đổi nền");
       const port = process.env.PORT || 3000;
       http.createServer(async (req, res) => {
         try {

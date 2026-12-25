@@ -14,8 +14,18 @@ Thứ tự mặc định trong một bài: ảnh đầu tiên → video → các
 | Biến môi trường | Để làm gì |
 |---|---|
 | `POSTER_APP_PASSWORD` | Mật khẩu của tool poster, để xin đường cắt nền. Thiếu thì tắt phần đổi màu, phần còn lại vẫn chạy. |
-| `RAILWAY_VOLUME_MOUNT_PATH` | Railway tự đặt khi gắn Volume. Ảnh đã đổi nền nằm ở đó tới giờ đăng. Không có Volume thì bot khởi động lại là mất ảnh, bài sẽ dừng và báo Discord. |
-| `POSTER_BASE_URL`, `RENDER_DIR` | Không bắt buộc: đổi địa chỉ tool poster / thư mục cất ảnh. |
+| `DRIVE_SAVE_URL` | Link Apps Script để cất ảnh đã đổi nền vào folder riêng trên Drive (xem dưới). Thiếu thì ảnh chỉ nằm tạm trên máy của bot: bot khởi động lại là mất, bài sẽ dừng và báo Discord. |
+| `POSTER_BASE_URL`, `RENDER_DIR` | Không bắt buộc: đổi địa chỉ tool poster / thư mục tạm. |
+
+### Folder ảnh đổi nền trên Drive
+
+Tài khoản dịch vụ của bot không có dung lượng Drive nên không tự tạo file được. `apps-script/luu-anh-drive.gs` chạy bằng tài khoản của chủ Drive để tạo hộ:
+
+1. script.google.com → New project → dán cả file → Save.
+2. Deploy → New deployment → Web app. Execute as: **Me**. Who has access: **Anyone**. Deploy, rồi cho phép quyền Drive.
+3. Chép link kết thúc bằng `/exec` vào biến `DRIVE_SAVE_URL`. Coi link này như mật khẩu.
+
+Lần lên lịch đầu, script tự tạo folder "Ảnh bìa đổi nền (bot insta)" và chia sẻ cho bot. Đổi tên hay dời folder đều được. Bot không tự xoá ảnh trong đó; đừng xoá ảnh của bài chưa đăng.
 
 Lựa chọn của từng bài nằm ở cột R (`media_plan`) của sheet QUEUE; bot tự thêm cột này ở lần lên lịch đầu tiên.
 

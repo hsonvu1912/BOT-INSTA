@@ -99,10 +99,10 @@ async function prefetchFile(drive, fileId) {
   const existing = getBuffered(fileId);
   if (existing) return { mimeType: existing.mimeType, size: existing.size, cached: true };
 
-  // Ảnh đã đổi nền ở trang sắp xếp: nằm trên đĩa của bot, không phải trên Drive
+  // Ảnh đã đổi nền ở trang sắp xếp: nằm ở folder riêng (xem render-store)
   if (store.isRenderId(fileId)) {
-    const buffer = await store.read("render", fileId);
-    if (!buffer) throw new Error("ảnh đã đổi nền không còn trên bot (bot khởi động lại mà chưa gắn ổ lưu). Mở lại trang sắp xếp và bấm Lên lịch để tạo lại");
+    const buffer = await store.readRender(drive, fileId);
+    if (!buffer) throw new Error("ảnh đã đổi nền không còn (bị xoá khỏi folder Drive, hoặc bot khởi động lại mà chưa nối Drive). Mở lại trang sắp xếp và bấm Lên lịch để tạo lại");
     setBuffered(fileId, buffer, "image/jpeg");
     return { mimeType: "image/jpeg", size: buffer.length, cached: false };
   }
@@ -193,7 +193,7 @@ function createMediaHandler({ drive }) {
       }
 
       if (store.isRenderId(fileId)) {
-        const body = await store.read("render", fileId);
+        const body = await store.readRender(drive, fileId);
         if (!body) { res.statusCode = 404; return res.end("not found"); }
         res.statusCode = 200;
         res.setHeader("Content-Type", "image/jpeg");

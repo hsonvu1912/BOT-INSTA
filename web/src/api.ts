@@ -48,6 +48,6 @@ export const api = {
   anhGoc: (id: string) => duong('photo', id),
   tai: async (loai: 'photo' | 'cut', id: string) => (await goi(duong(loai, id))).blob(),
   thieu: async (ids: string[]) => (await gui<{ missing: string[] }>('missing', { ids })).missing,
-  gui: (ma: string, b: Blob) => goi(duong('render', ma), { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: b }),
+  gui: (ma: string, b: Blob, sku: string) => goi(`${duong('render', ma)}&sku=${encodeURIComponent(sku)}`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: b }),
   luu: (posts: LuuBai[]) => gui<{ kept: number; skipped: number; notified: boolean }>('save', { posts }),
 };

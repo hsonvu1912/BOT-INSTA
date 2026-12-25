@@ -137,6 +137,7 @@ const MA = "nen-" + "a".repeat(32), MA2 = "nen-" + "b".repeat(32);
 
   log("\n-- 4. Đăng đúng thứ đã chọn --");
   const { publishJob } = require("./src/index.js");
+  const { clearBufferedFiles } = require("./src/media-server.js");
   const files = async (sku) => (await require("./src/drive.js").listMediaFiles(bot.drive, id(sku)));
   const dang = async (sku, cell) => { posted.length = 0; await publishJob({ shopKey: "MAUME", caption: "x", mediaFiles: await files(sku), drive: bot.drive, plan: plan.parsePlan(cell) }); return posted.map((u) => decodeURIComponent(new URL(u).pathname.split("/").pop())); };
   await t("ảnh bìa đã chọn lên đầu, bằng bản đổi nền; phần còn lại giữ thứ tự", async () => {
@@ -157,7 +158,7 @@ const MA = "nen-" + "a".repeat(32), MA2 = "nen-" + "b".repeat(32);
   });
   await t("mất ảnh đổi nền: KHÔNG đăng bản khác, báo rõ lý do", async () => {
     fs.unlinkSync(path.join(process.env.RENDER_DIR, "render", MA));
-    await assert.rejects(dang("AAA1", keHoach), /ảnh đã đổi nền không còn trên bot/); assert.strictEqual(posted.length, 0);
+    await assert.rejects(dang("AAA1", keHoach), /ảnh đã đổi nền không còn/); assert.strictEqual(posted.length, 0);
     bot.bang[1][17] = keHoach;
     assert((await dot()).posts.find((p) => p.sku === "AAA1").lost);
   });
@@ -166,7 +167,50 @@ const MA = "nen-" + "a".repeat(32), MA2 = "nen-" + "b".repeat(32);
     await store.cleanup(); assert(!fs.existsSync(cu)); assert(store.has("render", MA2));
   });
 
-  log("\n-- 5. Sheet cũ chưa có cột R --");
+  log("\n-- 5. Cất ảnh đổi nền vào folder riêng trên Drive (chạy thật file Apps Script) --");
+  const DISK = path.join(process.env.RENDER_DIR, "render");
+  const MA3 = "nen-" + "d".repeat(32), MA4 = "nen-" + "e".repeat(32);
+  const gui = async (ma, sku = "AAA1") => { const r = await goi(`api/render/${ma}`, { method: "PUT", body: JPG }, `${link.search}&sku=${encodeURIComponent(sku)}`); return { status: r.status, ...(await r.json()) }; };
+  const ten = () => [...bot.script.tep.values()].filter((f) => !f.rac).map((f) => f.ten);
+  await t("Drive không nhận tài khoản dịch vụ lạ, không chia sẻ được: báo ngay lúc lên lịch, kèm email cần chia sẻ", async () => {
+    process.env.DRIVE_SAVE_URL = `http://localhost:${PORT}/script`;
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 = Buffer.from(JSON.stringify({ client_email: "ai-do@gmail.com" })).toString("base64");
+    const r = await gui(MA3); assert.strictEqual(r.status, 502); assert(/chia sẻ folder đó cho ai-do@gmail.com/.test(r.error), r.error); assert.strictEqual(bot.script.chiaSe.size, 0);
+    for (const f of bot.script.folder.values()) f.rac = true;
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 = Buffer.from(JSON.stringify({ client_email: "bot@du-an.iam.gserviceaccount.com" })).toString("base64");
+  });
+  await t("cất được, tên file có SKU, folder tự chia sẻ cho bot; gửi lại không tạo trùng; Google trục trặc một lượt thì tự thử lại", async () => {
+    bot.script.hong = 1;
+    for (const ma of [MA3, MA3, MA4]) assert.strictEqual((await gui(ma, "TRĐE0312/../x")).status, 200);
+    assert.deepStrictEqual([...bot.script.chiaSe], ["bot@du-an.iam.gserviceaccount.com"]);
+    assert.deepStrictEqual(ten().slice(-2), [`TRĐE0312x ${MA3}.jpg`, `TRĐE0312x ${MA4}.jpg`]);
+  });
+  await t("bot khởi động lại, đĩa trắng: vẫn đăng đúng ảnh đổi nền, lấy từ Drive", async () => {
+    const r = await post("api/save", { posts: await bai({ AAA1: { order: [id("AAA1/2.jpg")], renders: { [id("AAA1/2.jpg")]: MA3 } } }) });
+    assert.strictEqual(r.status, 200, r.error);
+    keHoach = bot.bang.find((x) => x[7] === "AAA1")[17]; assert(/^GD/.test(JSON.parse(keHoach).drive[MA3]));
+    fs.rmSync(DISK, { recursive: true }); clearBufferedFiles([MA3]);
+    delete require.cache[require.resolve("./src/render-store.js")]; // bản mới tinh: chưa biết ảnh nào nằm đâu
+    const moi = require("./src/render-store.js"); assert.strictEqual(moi.driveId(MA3), undefined);
+    moi.learn(plan.parsePlan(keHoach)); assert((await moi.readRender(bot.drive, MA3)).equals(JPG));
+    assert.strictEqual((await dang("AAA1", keHoach))[0], MA3);
+    assert(!(await dot()).posts.find((p) => p.sku === "AAA1").lost);
+    assert.strictEqual((await goi(`api/render/${MA3}`)).status, 200);
+  });
+  await t("bạn xoá ảnh khỏi folder Drive: trang báo phải làm lại, bot không đăng bản khác", async () => {
+    bot.script.tep.get(JSON.parse(keHoach).drive[MA3]).rac = true; clearBufferedFiles([MA3]);
+    assert((await dot()).posts.find((p) => p.sku === "AAA1").lost);
+    await assert.rejects(dang("AAA1", keHoach), /ảnh đã đổi nền không còn/); assert.strictEqual(posted.length, 0);
+    assert.deepStrictEqual((await post("api/missing", { ids: [MA3, MA4] })).missing, [MA3]);
+    assert.strictEqual((await gui(MA3)).status, 200); assert.deepStrictEqual((await post("api/missing", { ids: [MA3] })).missing, []);
+  });
+  await t("script sai link / chưa mở cho Anyone: báo lỗi đọc được, không lộ link", async () => {
+    bot.script.hong = 99; const r = await gui(MA); bot.script.hong = 0;
+    assert.strictEqual(r.status, 502); assert(/Who has access: Anyone/.test(r.error)); assert(!r.error.includes("/script"));
+  });
+  delete process.env.DRIVE_SAVE_URL;
+
+  log("\n-- 6. Sheet cũ chưa có cột R --");
   await t("sheet chỉ 17 cột: bot vẫn đọc được; lần lưu đầu tự thêm cột; cột R có chủ thì báo, không đè", async () => {
     let cotSo = 17; const goiSheet = [];
     const gia = (r1) => ({ spreadsheets: {
