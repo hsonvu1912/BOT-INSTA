@@ -27,7 +27,7 @@ function KhungVe({ id, kieu, tt, rong, gap }: { id: string; kieu: KieuVe; tt: To
         },
         gap,
       ),
-    [id, khoa],
+    [id, khoa, tt], // tt mới = vừa sửa đường cắt
   );
   return <canvas ref={ref} />;
 }

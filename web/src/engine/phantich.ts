@@ -15,6 +15,8 @@ export interface AnhNho {
   mau: Uint8ClampedArray | Uint8Array;
   /** đường cắt thu nhỏ, 0–255 */
   cat: Uint8ClampedArray | Uint8Array;
+  /** chỗ người dùng đã xoá khỏi đường cắt bằng tay (0–255): đừng tự bù lại */
+  xoa?: Uint8Array | null;
 }
 
 export type LoiNhac =
@@ -199,30 +201,47 @@ function* cacMang(la: (i: number) => boolean, w: number, h: number, cach: number
   }
 }
 
+/** Điểm này lệch SẮC so với phông bao nhiêu, không tính sáng tối. */
+const lechSac = (r: number, g: number, b: number, phong: [number, number, number]) => {
+  const t = Math.max(0.02, doSang(r, g, b)) / doSang(...phong);
+  return Math.max(Math.abs(r / phong[0] / t - 1), Math.abs(g / phong[1] / t - 1), Math.abs(b / phong[2] / t - 1));
+};
+
 /**
  * Phần đường cắt BỎ SÓT. Máy tách nền hay vứt tay đeo găng, dây điện, quai mảnh; để nguyên thì chúng bị hiểu nhầm là
  * bóng đổ và hiện thành mảng đen trên nền mới. Hai dấu hiệu:
- *  - mảng tối hẳn hoặc rực màu hẳn so với phông: bóng đổ trên giấy trắng không bao giờ tối hay rực tới mức đó;
+ *  - mảng tối hẳn hoặc rực màu hẳn so với phông VÀ mép sắc. Bóng trong hốc (gầm chân đế khung tranh, kẽ đuôi khay cá) cũng
+ *    tối tới 10–20% phông nhưng mép luôn loang mềm: đo ảnh thật thì dốc mép bóng ≤ 0,035 còn mép vật thật quá nửa ≥ 0,1;
  *  - vệt tối mảnh mọc ra từ món đồ (phép "đóng" xoá mất nó), còn bóng thì mềm và rộng. Vết xước không chạm món đồ thì bỏ.
  */
 function timSot(
   k: { R: Float32Array; G: Float32Array; B: Float32Array; L: Float32Array; P: Float32Array; sach: Float32Array; d: Float32Array },
-  phong: [number, number, number], w: number, h: number, lui: number,
+  phong: [number, number, number], w: number, h: number, lui: number, xoa: Uint8Array | null,
 ): { mang: number[]; manh: boolean }[] {
   const { R, G, B, L, P, sach, d } = k;
   const n = w * h;
   const Lp = doSang(...phong);
-  const lech = (i: number) => {
-    const t = Math.max(0.02, L[i]) / Lp;
-    return Math.max(Math.abs(R[i] / phong[0] / t - 1), Math.abs(G[i] / phong[1] / t - 1), Math.abs(B[i] / phong[2] / t - 1));
-  };
   const muc = new Uint8Array(n); // 2 = chắc chắn, 1 = đi kèm chỗ chắc chắn
   for (let i = 0; i < n; i++) {
-    if (d[i] <= lui) continue;
+    if (d[i] <= lui || (xoa && xoa[i] > 60)) continue;
     const toi = L[i] / P[i];
-    const l = L[i] > 0.01 ? lech(i) : 0;
+    const l = L[i] > 0.01 ? lechSac(R[i], G[i], B[i], phong) : 0;
     muc[i] = toi < 0.24 || l > 0.34 ? 2 : toi < 0.4 || l > 0.2 ? 1 : 0;
   }
+  /** phần mép ngoài (phía xa món đồ) của mảng có sắc nét không */
+  const mepSac = (mang: number[]) => {
+    const trong = new Set(mang);
+    let sac = 0;
+    let tong = 0;
+    for (const i of mang) {
+      const x = i % w;
+      if (d[i] <= w * 0.012 || x < 2 || x > w - 3 || i < w * 2 || i >= n - w * 2) continue;
+      if (trong.has(i + 2) && trong.has(i - 2) && trong.has(i + 2 * w) && trong.has(i - 2 * w)) continue;
+      tong++;
+      if (Math.hypot(L[i + 1] - L[i - 1], L[i + w] - L[i - w]) / 2 > Lp * 0.05) sac++;
+    }
+    return sac > tong * 0.3;
+  };
   const ra: { mang: number[]; manh: boolean }[] = [];
   for (const mang of cacMang((i) => muc[i] > 0, w, h, 1)) {
     let chac = 0;
@@ -232,11 +251,11 @@ function timSot(
       if (d[i] > xa) xa = d[i];
     }
     // quầng hẹp ôm sát chân là bóng tiếp xúc hoặc màu món đồ hắt xuống sàn, không phải vật bị sót
-    if (chac > w * 0.25 && chac > mang.length * 0.3 && xa > w * 0.055) ra.push({ mang, manh: false });
+    if (chac > w * 0.25 && chac > mang.length * 0.3 && xa > w * 0.055 && mepSac(mang)) ra.push({ mang, manh: false });
   }
   const daCo = new Uint8Array(n);
   for (const { mang } of ra) for (const i of mang) daCo[i] = 1;
-  const soi = (i: number) => d[i] > lui && !daCo[i] && sach[i] - L[i] > sach[i] * 0.09;
+  const soi = (i: number) => d[i] > lui && !daCo[i] && !(xoa && xoa[i] > 60) && sach[i] - L[i] > sach[i] * 0.09;
   for (const mang of cacMang(soi, w, h, 2)) {
     let gan = Infinity;
     let xa = 0;
@@ -311,6 +330,42 @@ function vungDuc(T: Float32Array[], a: Float32Array, w: number, h: number): Floa
   const dam = lamMoCoTrong(dong, a, w, h, w * 0.014);
   for (let i = 0; i < n; i++) dong[i] *= muot(0.28, 0.42, dam[i]);
   return lamMo(dong, w, h, 1);
+}
+
+/**
+ * Như `vungDuc` nhưng cho kính CÓ MÀU (gạt tàn hồng, lọ xanh lá). Màu của kính tự nó đã "ngả hẳn" so với phông nên vungDuc
+ * coi cả món là đục, bấm "thuỷ tinh" mà không thấy gì đổi. Ở đây lấy sắc chủ đạo của món làm sắc kính; chỉ mảng lớn đi
+ * ngược sắc đó (nắp, chân kim loại) mới là đục.
+ */
+function vungDucMau(T: Float32Array[], a: Float32Array, w: number, h: number): Float32Array {
+  const n = w * h;
+  // sắc = hai hiệu của log độ truyền; kính dày mỏng khác nhau thì dài ngắn khác nhau nhưng cùng hướng
+  const u = new Float32Array(n);
+  const v = new Float32Array(n);
+  let su = 0;
+  let sv = 0;
+  for (let i = 0; i < n; i++) {
+    if (a[i] < 0.5) continue;
+    const [r, g, b] = [0, 1, 2].map((c) => Math.log(Math.min(1.1, Math.max(0.02, T[c][i]))));
+    u[i] = r - b;
+    v[i] = g - (r + b) / 2;
+    su += u[i];
+    sv += v[i];
+  }
+  const dai = Math.hypot(su, sv) || 1;
+  su /= dai;
+  sv /= dai;
+  const la = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (a[i] < 0.5) continue;
+    const c = Math.hypot(u[i], v[i]);
+    const nguoc = muot(0.25, 0.5, c) * muot(0.45, 0.1, (u[i] * su + v[i] * sv) / Math.max(c, 0.01));
+    const t = doSang(T[0][i], T[1][i], T[2][i]);
+    la[i] = Math.max(nguoc, muot(0.3, 0.18, t) * muot(0.35, 0.15, c)); // khác sắc hẳn, hoặc tối mà không có màu
+  }
+  const dam = lamMoCoTrong(la, a, w, h, w * 0.014);
+  for (let i = 0; i < n; i++) dam[i] = muot(0.45, 0.6, dam[i]);
+  return dam;
 }
 
 export function phanTich(anh: AnhNho): PhanTich {
@@ -407,11 +462,25 @@ export function phanTich(anh: AnhNho): PhanTich {
     return { d, dung, trongPhong, sach, Ls, P, mauPhong, Lphong, tin };
   };
   let tp = tachPhong();
+  const xoa = anh.xoa ?? null;
+  if (xoa && tp.P) {
+    // Chỗ người dùng xoá: trông như bóng thì giữ làm bóng thật; là vật lạ (bàn tay, dây) thì coi như không thấy gì ở đó,
+    // để phông và bóng quanh nó tự lấp vào, kẻo hiện thành vệt đen hình bàn tay
+    const la = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = L[i] / tp.P[i];
+      if (xoa[i] > 60 && (k < 0.09 || k > 1.12 || (L[i] > 0.01 && lechSac(R[i], G[i], B[i], tp.mauPhong) > 0.3))) la[i] = 1;
+    }
+    const rong = lamMo(la, w, h, w * 0.009); // viền vật lạ mờ dần nên trông giống bóng: bỏ rộng ra một chút
+    let co2 = false;
+    for (let i = 0; i < n; i++) if (rong[i] > 0.05) co2 = !!(co[i] = 1);
+    if (co2) tp = tachPhong();
+  }
 
   // ── bù phần đường cắt bỏ sót (tay cầm, dây, quai) rồi tách phông lại ──
   const bu = new Float32Array(n);
   if (tp.P && tp.Lphong > 0.22) {
-    const sot = timSot({ R, G, B, L, P: tp.P, sach: tp.sach, d: tp.d }, tp.mauPhong, w, h, lui);
+    const sot = timSot({ R, G, B, L, P: tp.P, sach: tp.sach, d: tp.d }, tp.mauPhong, w, h, lui, xoa);
     if (sot.length) {
       nhac.push('da-bu');
       let [bx0, by0, bx1, by1] = [x0, y0, x1, y1];
@@ -520,11 +589,13 @@ export function phanTich(anh: AnhNho): PhanTich {
   if (P && bongThat) {
     let sot = 0;
     const [pr, pg, pb] = mauPhong;
+    const doc = (i: number) => (i < w || i >= n - w ? 0 : Math.hypot(L[i + 1] - L[i - 1], L[i + w] - L[i - w]) / (2 * Lphong));
     for (let i = 0; i < n; i++) {
       if (!dung[i] || d[i] < w * 0.012) continue;
       const k = L[i] / Lphong;
       if (k <= 0) continue;
       const lechMau = (Math.abs(R[i] / k - pr) + Math.abs(G[i] / k - pg) + Math.abs(B[i] / k - pb)) / (3 * Lphong);
+      if ((xoa && xoa[i] > 60) || (k < 0.3 && lechMau <= 0.16 && doc(i) < 0.05)) continue; // đã xoá tay, hoặc bóng sâu
       if (lechMau > 0.16 || Ls[i] / P[i] < 0.3) sot++;
     }
     if (sot > Math.max(n * 0.004, phu * n * 0.05) && !nhac.includes('cat-thieu')) nhac.push('cat-thieu');
@@ -603,15 +674,17 @@ export function phanTich(anh: AnhNho): PhanTich {
     return ra;
   });
   // ngoài món đồ thì lấy theo chỗ gần nhất của món đồ: bóng tiếp xúc cần biết chân đang chạm sàn là kính hay kim loại
-  const duc = lapLo(vungDuc(T, a, w, h), Float32Array.from(a, (v) => (v > 0.5 ? 1 : 0)), w, h);
+  let ducTho = vungDuc(T, a, w, h);
+  const tiTrong = dt ? ducTho.reduce((k, v, i) => k + (a[i] >= 0.9 && v <= 0.05 && T.every((c) => Math.abs(c[i] - 1) < 0.1) ? 1 : 0), 0) / dt : 0;
+  // `duc` chỉ dùng khi người dùng bảo đây là thuỷ tinh; mà không thấy chỗ nào trong thì đó là kính có màu
+  if (ducTho.reduce((k, v, i) => k + (a[i] >= 0.9 && v < 0.3 ? 1 : 0), 0) < dt * 0.1) ducTho = vungDucMau(T, a, w, h);
+  const duc = lapLo(ducTho, Float32Array.from(a, (v) => (v > 0.5 ? 1 : 0)), w, h);
   const bongTho = new Float32Array(n);
   for (let i = 0; i < n; i++) bongTho[i] = P ? Math.min(1, doSang(Rp[i], Gp[i], Bp[i]) / P[i]) : 1;
-  let veo = 0;
   let soTrong = 0;
   const bac = new Uint32Array(101);
   for (let i = 0; i < n; i++) {
     if (a[i] < 0.9 || duc[i] > 0.05) continue;
-    if (Math.max(Math.abs(T[0][i] - 1), Math.abs(T[1][i] - 1), Math.abs(T[2][i] - 1)) < 0.1) veo++;
     bac[Math.max(0, Math.min(100, Math.round((1 - doSang(T[0][i], T[1][i], T[2][i])) * 100)))]++;
     soTrong++;
   }
@@ -634,7 +707,7 @@ export function phanTich(anh: AnhNho): PhanTich {
     bongTho,
     tiep,
     bu,
-    tiTrong: dt ? veo / dt : 0,
+    tiTrong,
     netKinh: netKinh / 100,
     quanh: lamMo(a, w, h, w * 0.02),
     hop: { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h },

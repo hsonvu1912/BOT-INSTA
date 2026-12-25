@@ -79,6 +79,23 @@ describe('phần đường cắt bỏ sót', () => {
     expect(pt.cham.phai).toBe(true);
   });
 
+  it('bóng sâu trong hốc, tối tới 12% nhưng mép mềm: vẫn là bóng', () => {
+    const hoc = (x: number, y: number) => 1 - 0.88 * Math.exp(-(((x - 92) / 26) ** 2) - ((y - 285) / 18) ** 2);
+    const pt = phanTich(canh((x, y, nen) => (trongHop(x, y) ? { mau: [0.5, 0.05, 0.04], cat: true } : { mau: nen.map((v) => v * hoc(x, y)) as Mau, cat: false })));
+    expect(pt.nhac).toEqual([]);
+    expect(pt.bu.some((v) => v > 0)).toBe(false);
+    expect(pt.phong[(285 * W + 92) * 4 + 3]).toBeLessThan(0.3);
+  });
+
+  it('người dùng đã xoá tay thì không tự bù lại, và cánh tay không để lại vệt đen', () => {
+    const a = canh((x, y) => (trongHop(x, y) ? { mau: [0.5, 0.05, 0.04], cat: true } : tay(x, y) ? { mau: [0.012, 0.012, 0.015], cat: false } : null));
+    a.xoa = new Uint8Array(W * H).map((_, i) => (tay(i % W, Math.floor(i / W)) ? 255 : 0));
+    const pt = phanTich(a);
+    expect(pt.nhac).not.toContain('da-bu');
+    expect(pt.bu[340 * W + 140]).toBeLessThan(0.05);
+    expect(pt.phong[(340 * W + 140) * 4 + 3]).toBeGreaterThan(0.8);
+  });
+
   it('quầng màu hắt xuống sàn sát chân món đồ thì không bị coi là vật sót', () => {
     const pt = phanTich(
       canh((x, y, nen) => {
@@ -110,7 +127,21 @@ describe('thuỷ tinh', () => {
     expect(pt.tiep.reduce((m, v) => Math.max(m, v), 0)).toBeGreaterThan(0.3);
     expect(pt.bongTho[270 * W + 122]).toBeLessThan(1);
   });
-  it('hộp sơn đỏ thì đục hoàn toàn', () => {
+  it('hộp sơn đỏ không tự bị đoán là thuỷ tinh', () => {
     expect(phanTich(hopDo).tiTrong).toBeLessThan(0.02);
+  });
+  it('kính MÀU: chỗ mỏng chỗ dày đều trong, nắp kim loại vẫn đục', () => {
+    const pt = phanTich(
+      canh((x, y, nen) => {
+        if (!trongHop(x, y)) return null;
+        if (y < 180) return { mau: [0.09, 0.09, 0.1], cat: true };
+        const day = 0.3 + 1.2 * Math.abs(Math.sin(x / 9));
+        return { mau: [nen[0] * 0.95 ** day, nen[1] * 0.45 ** day, nen[2] * 0.38 ** day], cat: true };
+      }),
+    );
+    expect(pt.duc[250 * W + 160]).toBeLessThan(0.1);
+    expect(pt.duc[250 * W + 135]).toBeLessThan(0.1);
+    expect(pt.duc[162 * W + 160]).toBeGreaterThan(0.9);
+    expect(pt.tiTrong).toBeLessThan(0.02);
   });
 });

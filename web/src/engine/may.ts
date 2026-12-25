@@ -49,11 +49,11 @@ function thoRanh() {
 }
 
 export const may = {
-  nap: async (id: string, anh: Blob, cat: Blob): Promise<TomTat> => {
-    const { pt, rongGoc, caoGoc } = await thoRanh().goi<KetQua>({ anh, cat });
+  nap: async (id: string, anh: Blob, cat: Blob, net: string): Promise<TomTat> => {
+    const { pt, rongGoc, caoGoc } = await thoRanh().goi<KetQua>({ anh, cat, net });
     const { phong, gan, quanh, duc, ...nhe } = pt;
-    await goi<null>({ loai: 'nap', id, anh, cat, pt }, [phong.buffer, gan.du.buffer, quanh.du.buffer, duc.du.buffer]);
-    return { ...nhe, rongGoc, caoGoc };
+    await goi<null>({ loai: 'nap', id, anh, cat, net, pt }, [phong.buffer, gan.du.buffer, quanh.du.buffer, duc.du.buffer]);
+    return { ...nhe, rongGoc, caoGoc, net };
   },
   ve: (id: string, kieu: KieuVe, cua: Cua, rong: number, cao: number, goc = false) => goi<ImageBitmap>({ loai: 've', id, kieu, cua, rong, cao, goc }),
   xuat: (id: string, kieu: KieuVe, cua: Cua, rong: number, cao: number, dinh: 'image/jpeg' | 'image/png') =>

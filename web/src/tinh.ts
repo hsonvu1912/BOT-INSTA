@@ -27,7 +27,7 @@ export function tinhHet(bai: Bai[], chung: Chung, kho: Kho): Map<string, Tinh> {
       mau, id, kinh,
       san: !!b.daLam && b.daLam === khoaNen(b, mau, chung),
       kieu: tt ? kieuVe(chatCua(mau, tt, b.sku, kinh), chung, b.sku, kinh) : null,
-      canXem: !!id && (kho.loi.has(id) || !!tt?.nhac.length),
+      canXem: !!id && (kho.loi.has(id) || (!!tt?.nhac.length && !b.net[id])),
     });
   });
   return ra;

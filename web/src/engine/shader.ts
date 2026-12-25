@@ -226,7 +226,10 @@ void main(){
     // nền rất tối thì chỗ dày không thể tối hơn nữa; ở studio nó bắt sáng viền ⇒ lật thành nét sáng
     K+=toi*max(0.,.95-clamp(sang(T)*pow(clamp(nd+.018,.3,1.),1.2*net),0.,1.))*.42*uCan;
     K=mix(K,vec3(1.),hl*.95)+.008;
-    D=mix(D,K,trong);
+    // kính MÀU đậm: ánh sáng còn vào từ mọi phía rồi tán ra trong lòng kính ⇒ giữ một phần màu riêng, kẻo lọ xanh đặt trên
+    // nền đỏ gạch thành màu bùn. Kính không màu thì độ rực gần 0 nên không đổi gì.
+    float ruc=1.-min(tr.r,min(tr.g,tr.b))/max(max(tr.r,max(tr.g,tr.b)),.02);
+    D=mix(D,K,trong*(1.-.5*smoothstep(.45,.95,ruc)));
   }
   vec3 C=mix(N,D,a);
   vec3 o=veSrgb(clamp(C,0.,1.));

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { anhCanDoi, CHUNG_DAU, doiBia, gioDang, mauCua, tuMayChu, type Bai } from './bai';
+import { anhCanDoi, anhDoiCu, CHUNG_DAU, DOI_MAY, doiBia, gioDang, giuGoc, mauCua, tuMayChu, type Bai } from './bai';
 import { tinhHet } from './tinh';
 
 const slide = (id: string, video = false) => ({ id, name: `${id}.${video ? 'mp4' : 'jpg'}`, video });
-const bai = (m: Partial<Bai> = {}): Bai => ({ key: 'k', sku: 'AAA1', time: 0, status: 'DRAFT', permalink: '', media: [slide('v', true), slide('a'), slide('b')], renders: {}, lost: false, error: null, khoa: false, bo: false, nen: null, kinh: null, giu: {}, daLam: '', ...m });
+const bai = (m: Partial<Bai> = {}): Bai => ({ key: 'k', sku: 'AAA1', time: 0, status: 'DRAFT', permalink: '', media: [slide('v', true), slide('a'), slide('b')], renders: {}, lost: false, error: null, khoa: false, bo: false, nen: null, kinh: null, giu: {}, net: {}, daLam: '', ...m });
 
 describe('nền từng bài', () => {
   it('so le lần lượt; bài có màu riêng không làm lệch nhịp', () => {
@@ -25,14 +25,41 @@ describe('nền từng bài', () => {
 });
 
 it('mở lại đợt đã lên lịch: ảnh cũ dùng tiếp cho tới khi đổi màu', () => {
-  const ui = { nen: null, kinh: null, giu: {}, chung: { ...CHUNG_DAU, kieu: 'cung' as const, cung: 'giay-kem' } };
-  const { khoa: _k, bo: _b, nen: _n, kinh: _i, giu: _g, daLam: _d, ...p } = bai({ media: [slide('a'), slide('b')], renders: { a: 'nen-1' } });
+  const ui = { nen: null, kinh: null, giu: {}, net: {}, may: DOI_MAY, chung: { ...CHUNG_DAU, kieu: 'cung' as const, cung: 'giay-kem' } };
+  const { khoa: _k, bo: _b, nen: _n, kinh: _i, giu: _g, net: _t, daLam: _d, ...p } = bai({ media: [slide('a'), slide('b')], renders: { a: 'nen-1' } });
   const { bai: ds, chung } = tuMayChu({ shop: '', canCut: true, persistent: true, posts: [{ ...p, ui, locked: false, skipped: false }] });
   const kho = { tt: new Map(), loi: new Map() };
   expect(tinhHet(ds, chung, kho).get('k')!.san).toBe(true);
   // đổi ảnh bìa ⇒ màu theo ảnh bìa mới, phải làm lại
   expect(tinhHet([{ ...ds[0], media: doiBia(ds[0].media, 'b') }], chung, kho).get('k')).toMatchObject({ san: false, id: 'b' });
   expect(tinhHet(ds, { ...chung, cung: 'giay-gach' }, kho).get('k')!.san).toBe(false);
+});
+
+describe('sửa đường cắt và đổi máy vẽ', () => {
+  const chung = { ...CHUNG_DAU, kieu: 'cung' as const };
+  const mo = (ui: object) => {
+    const { khoa: _k, bo: _b, nen: _n, kinh: _i, giu: _g, net: _t, daLam: _d, ...p } = bai({ media: [slide('a')], renders: { a: 'nen-1' } });
+    return tuMayChu({ shop: '', canCut: true, persistent: true, posts: [{ ...p, ui: { nen: null, kinh: null, giu: {}, chung, ...ui } as never, locked: false, skipped: false }] }).bai[0];
+  };
+  const tt = (nhac: string[]) => ({ nhac, net: '' }) as never;
+
+  it('ảnh làm bằng máy đời cũ thì phải làm lại, kể cả lịch lưu từ trước khi có số đời máy', () => {
+    expect(anhDoiCu(mo({ may: DOI_MAY }))).toBe(false);
+    expect(anhDoiCu(mo({ may: DOI_MAY - 1 }))).toBe(true);
+    expect(anhDoiCu(mo({}))).toBe(true);
+    expect(mo({}).net).toEqual({});
+  });
+  it('quẹt thêm nét thì không dùng lại ảnh cũ nữa', () => {
+    const b = mo({ may: DOI_MAY, net: { a: 'xAAAAAA' } });
+    const kho = { tt: new Map(), loi: new Map() };
+    expect(tinhHet([b], chung, kho).get('k')!.san).toBe(true);
+    expect(tinhHet([{ ...b, net: { a: 'xAAAAAA.tAAAAAA' } }], chung, kho).get('k')!.san).toBe(false);
+  });
+  it('đường cắt hỏng thì tự giữ nền gốc, sửa tay rồi thì đổi nền', () => {
+    expect(giuGoc(bai(), 'a', tt(['cat-thieu']))).toBe(true);
+    expect(giuGoc(bai({ net: { a: 'tAAAAAA' } }), 'a', tt(['cat-thieu']))).toBe(false);
+    expect(giuGoc(bai({ net: { a: 'tAAAAAA' }, giu: { a: true } }), 'a', tt([]))).toBe(true);
+  });
 });
 
 it('giờ đăng tính giống bot', () => {

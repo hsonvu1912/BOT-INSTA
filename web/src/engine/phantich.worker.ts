@@ -5,12 +5,12 @@ import { phanTichAnh } from './phantich-anh';
 
 export interface KetQua { pt: PhanTichGon; rongGoc: number; caoGoc: number }
 
-self.onmessage = async (e: MessageEvent<{ so: number; anh: Blob; cat: Blob }>) => {
-  const { so, anh, cat } = e.data;
+self.onmessage = async (e: MessageEvent<{ so: number; anh: Blob; cat: Blob; net: string }>) => {
+  const { so, anh, cat, net } = e.data;
   const gui = (m: object, chuyen: Transferable[] = []) => (self as unknown as Worker).postMessage({ so, ...m }, chuyen);
   try {
     const [a, c] = await Promise.all([anh, cat].map((b) => createImageBitmap(b, { premultiplyAlpha: 'none', imageOrientation: 'from-image' })));
-    const pt = phanTichAnh(a, c);
+    const pt = phanTichAnh(a, c, net);
     const kq: KetQua = { pt, rongGoc: a.width, caoGoc: a.height };
     a.close();
     c.close();
