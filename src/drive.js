@@ -32,7 +32,7 @@ async function listMediaFiles(drive, folderId) {
   do {
     const r = await drive.files.list({
       q: `'${folderId}' in parents and trashed=false`,
-      fields: "nextPageToken, files(id,name,mimeType)",
+      fields: "nextPageToken, files(id,name,mimeType,thumbnailLink)",
       pageSize: 1000,
       pageToken
     });

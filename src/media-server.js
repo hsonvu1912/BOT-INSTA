@@ -1,6 +1,7 @@
 // src/media-server.js
 const { URL } = require("url");
 const { mustEnv } = require("./utils");
+const store = require("./render-store");
 
 // ===== In-memory buffer =====
 const fileBuffer = new Map();
@@ -98,6 +99,14 @@ async function prefetchFile(drive, fileId) {
   const existing = getBuffered(fileId);
   if (existing) return { mimeType: existing.mimeType, size: existing.size, cached: true };
 
+  // Ảnh đã đổi nền ở trang sắp xếp: nằm ở folder riêng (xem render-store)
+  if (store.isRenderId(fileId)) {
+    const buffer = await store.readRender(drive, fileId);
+    if (!buffer) throw new Error("ảnh đã đổi nền không còn (bị xoá khỏi folder Drive, hoặc bot khởi động lại mà chưa nối Drive). Mở lại trang sắp xếp và bấm Lên lịch để tạo lại");
+    setBuffered(fileId, buffer, "image/jpeg");
+    return { mimeType: "image/jpeg", size: buffer.length, cached: false };
+  }
+
   // Metadata
   let mimeType, declaredSize;
   const cachedMeta = getCachedMeta(fileId);
@@ -181,6 +190,15 @@ function createMediaHandler({ drive }) {
         res.setHeader("Cache-Control", "public, max-age=3600");
         if (req.method === "HEAD") return res.end();
         return res.end(buffered.buffer);
+      }
+
+      if (store.isRenderId(fileId)) {
+        const body = await store.readRender(drive, fileId);
+        if (!body) { res.statusCode = 404; return res.end("not found"); }
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "image/jpeg");
+        res.setHeader("Content-Length", String(body.length));
+        return res.end(req.method === "HEAD" ? undefined : body);
       }
 
       // Fallback: stream từ Drive (nếu chưa prefetch)

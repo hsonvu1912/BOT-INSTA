@@ -13,6 +13,9 @@ const { DateTime } = require("luxon");
 const { mustEnv } = require("./utils");
 const { getClients } = require("./google");
 const { createMediaHandler, prefetchFile, clearBufferedFiles } = require("./media-server");
+const { isVideoName, defaultOrder, orderedMedia, parsePlan } = require("./plan");
+const { createSorter, sorterUrl, PREFIX: SORTER_PREFIX } = require("./sorter");
+const renderStore = require("./render-store");
 
 const {
   parseFolderIdFromUrl, getFolderName, deriveSkuFromFolderName,
@@ -29,7 +32,6 @@ const {
 
 const DISCORD_TOKEN = mustEnv("DISCORD_TOKEN");
 const QUEUE_SHEET_ID = mustEnv("SHEET_ID_QUEUE");
-const IG_SORTER_WEB_APP_URL = process.env.IG_SORTER_WEB_APP_URL || "";
 
 const DELAY_BETWEEN_JOBS_MS = 5000;
 const COOLDOWN_EVERY_N_JOBS = 5;
@@ -255,21 +257,13 @@ async function updateRowWithRetry(sheets, args, { tries = 3, gapMs = 5000 } = {}
   throw lastErr;
 }
 
-function isVideoName(name) { return /\.mp4$/i.test(name || ""); }
-
-function prioritizeVideosFirst(mediaFiles) {
-  const videos = [], images = [];
-  for (const f of mediaFiles) { if (isVideoName(f.name)) videos.push(f); else images.push(f); }
-  return videos.length ? [...videos, ...images] : mediaFiles;
-}
-
 // ===== Prefetch =====
 async function prefetchAllMedia(drive, mediaFiles) {
   console.log(`[PREFETCH] Downloading ${mediaFiles.length} files...`);
   const CONCURRENCY = 3;
   for (let i = 0; i < mediaFiles.length; i += CONCURRENCY) {
     const batch = mediaFiles.slice(i, i + CONCURRENCY);
-    const results = await Promise.allSettled(batch.map(f => prefetchFile(drive, f.id)));
+    const results = await Promise.allSettled(batch.map(f => prefetchFile(drive, f.mediaId)));
     for (let j = 0; j < results.length; j++) {
       if (results[j].status === "rejected") {
         throw new Error(`Prefetch failed for ${batch[j].name}: ${results[j].reason?.message}`);
@@ -280,21 +274,22 @@ async function prefetchAllMedia(drive, mediaFiles) {
 }
 
 // ===== Publish =====
-async function publishJob({ shopKey, caption, mediaFiles, drive }) {
+async function publishJob({ shopKey, caption, mediaFiles, drive, plan = null }) {
   const cfg = SHOP[shopKey];
-  const ordered = prioritizeVideosFirst(mediaFiles);
+  renderStore.learn(plan);
+  const ordered = orderedMedia(mediaFiles, plan); // ảnh bìa + bản đổi nền chọn ở trang sắp xếp
 
   // Prefetch tất cả vào RAM
   await prefetchAllMedia(drive, ordered);
 
   // Collect file IDs để xoá buffer sau
-  const fileIds = ordered.map(f => f.id);
+  const fileIds = ordered.map(f => f.mediaId);
 
   try {
     if (ordered.length === 1) {
       const f = ordered[0];
       const isVideo = isVideoName(f.name);
-      const mediaUrl = driveDirectDownloadUrl(f.id);
+      const mediaUrl = driveDirectDownloadUrl(f.mediaId);
 
       const creationId = await igCreateMediaContainerWithRetry({
         igUserId: cfg.igUserId, pageToken: cfg.pageToken,
@@ -318,7 +313,7 @@ async function publishJob({ shopKey, caption, mediaFiles, drive }) {
     for (let idx = 0; idx < ordered.length; idx++) {
       const f = ordered[idx];
       const isVideo = isVideoName(f.name);
-      const mediaUrl = driveDirectDownloadUrl(f.id);
+      const mediaUrl = driveDirectDownloadUrl(f.mediaId);
       const childCreationId = await igCreateMediaContainerWithRetry({
         igUserId: cfg.igUserId, pageToken: cfg.pageToken,
         imageUrl: isVideo ? null : mediaUrl, videoUrl: isVideo ? mediaUrl : null,
@@ -589,7 +584,7 @@ async function tick({ client, sheets, drive }) {
         // v8: watchdog — publishJob treo (socket đơ, promise mồ côi) tối đa 20 phút
         // là bị cắt thành lỗi thường → job FAILED + auto-retry, lock được nhả.
         published = await withTimeout(
-          publishJob({ shopKey: job.shop, caption, mediaFiles, drive }),
+          publishJob({ shopKey: job.shop, caption, mediaFiles, drive, plan: parsePlan(job.media_plan) }),
           PUBLISH_JOB_TIMEOUT_MS, `publishJob SKU=${sku}`
         );
         const { mediaId, permalink } = published;
@@ -822,7 +817,7 @@ async function handleIgCancel(interaction, { sheets }) {
   }
 }
 
-// ===== /batch-confirm HTTP handler (called by Apps Script sorter) =====
+// ===== /batch-confirm HTTP handler (trang sắp xếp Apps Script cũ gọi; trang mới dùng thẳng confirmBatch) =====
 // Reads every row with the given batch_id, groups by channel_id, and sends a summary
 // back to each Discord channel that originally created the batch. Auth uses the same
 // MEDIA_PROXY_TOKEN the media-server already trusts so no extra env var is required.
@@ -843,12 +838,26 @@ async function handleBatchConfirm(req, res, url, { client, sheets }) {
       return res.end("missing batch");
     }
 
-    const { items } = await fetchAllJobs(sheets, { queueSheetId: QUEUE_SHEET_ID });
-    const rows = items.filter(j => j.batch_id === batchId);
-    if (!rows.length) {
+    const result = await confirmBatch({ client, sheets, batchId });
+    if (!result) {
       res.statusCode = 404;
       return res.end("batch not found");
     }
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json");
+    return res.end(JSON.stringify({ ok: true, ...result }));
+  } catch (e) {
+    console.error(`[BATCH-CONFIRM] error: ${e.message}`);
+    res.statusCode = 500;
+    return res.end("error");
+  }
+}
+
+// Dọn dedup + báo Discord sau khi một đợt được lên lịch. Gọi từ trang sắp xếp (src/sorter.js) và từ /batch-confirm.
+async function confirmBatch({ client, sheets, batchId }) {
+    const { items } = await fetchAllJobs(sheets, { queueSheetId: QUEUE_SHEET_ID });
+    const rows = items.filter(j => j.batch_id === batchId);
+    if (!rows.length) return null;
 
     // ===== Auto-demote old SUCCESS rows so re-posts via /ig_folder_schedule bypass dedup =====
     // When the user schedules a SKU again to replace a bad Instagram post, the tick loop would
@@ -963,14 +972,7 @@ async function handleBatchConfirm(req, res, url, { client, sheets }) {
     }
 
     console.log(`[BATCH-CONFIRM] batch=${batchId} pending=${pendingTotal} cancelled=${cancelledTotal} demoted=${demotedCount} revived=${revivedCount}`);
-    res.statusCode = 200;
-    res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({ ok: true, pending: pendingTotal, cancelled: cancelledTotal, demoted: demotedCount, revived: revivedCount }));
-  } catch (e) {
-    console.error(`[BATCH-CONFIRM] error: ${e.message}`);
-    res.statusCode = 500;
-    return res.end("error");
-  }
+    return { pending: pendingTotal, cancelled: cancelledTotal, demoted: demotedCount, revived: revivedCount };
 }
 
 // Pack lines into Discord-safe chunks without splitting mid-line (so markdown ** pairs stay balanced).
@@ -1038,9 +1040,9 @@ async function handleIgFolderSchedule(interaction, { sheets, drive }) {
 
         const mediaFiles = await listMediaFiles(drive, child.id);
         const childFolderUrl = `https://drive.google.com/drive/folders/${child.id}`;
-        // v8: bot đăng theo prioritizeVideosFirst (video lên slide 1) — thumbnail
+        // v8: bot đăng theo defaultOrder (ảnh đầu tiên làm bìa, video ở slide 2) — thumbnail
         // sorter phải lấy đúng file đầu theo thứ tự ĐĂNG THẬT, không phải theo tên.
-        const firstMediaId = prioritizeVideosFirst(mediaFiles)[0]?.id || "";
+        const firstMediaId = defaultOrder(mediaFiles)[0]?.id || "";
 
         await appendJob(sheets, { queueSheetId: QUEUE_SHEET_ID, job: {
           created_at: nowVn().toISO(), requester_id: interaction.user.id, requester_tag: interaction.user.tag,
@@ -1064,10 +1066,11 @@ async function handleIgFolderSchedule(interaction, { sheets, drive }) {
     let headerMsg = `📁 **Folder Schedule (nháp)** — Shop: **${shopName}**\nFolder cha: ${folderUrl}\n`;
     if (results.length > 0) {
       headerMsg += `\n📋 **${results.length} bài đã tạo nháp** (${firstTime} → ${lastTime}, chi tiết ở tin nhắn tiếp theo)\n`;
-      if (IG_SORTER_WEB_APP_URL) {
-        headerMsg += `\n🔗 **Mở trình sắp xếp để xem thumbnail, đổi thứ tự hoặc bỏ bài:**\n${IG_SORTER_WEB_APP_URL}?batch=${batchId}\n⚠️ Bài chỉ được đăng sau khi bấm **Done** trong trình sắp xếp.`;
+      const sorter = sorterUrl(batchId);
+      if (sorter) {
+        headerMsg += `\n🔗 **Mở trình sắp xếp để chọn ảnh bìa, đổi màu nền, đổi thứ tự hoặc bỏ bài:**\n${sorter}\n⚠️ Bài chỉ được đăng sau khi bấm **Lên lịch** trong trình sắp xếp.`;
       } else {
-        headerMsg += `\n⚠️ \`IG_SORTER_WEB_APP_URL\` chưa cấu hình — bài ở trạng thái DRAFT sẽ không đăng cho tới khi bạn đổi status sang PENDING thủ công. Batch ID: \`${batchId}\``;
+        headerMsg += `\n⚠️ Chưa cấu hình \`PUBLIC_BASE_URL\` / \`MEDIA_PROXY_TOKEN\` nên không có trình sắp xếp — bài ở trạng thái DRAFT sẽ không đăng cho tới khi bạn đổi status sang PENDING thủ công. Batch ID: \`${batchId}\``;
       }
     } else {
       headerMsg += `\n⚠️ Không có subfolder nào hợp lệ để lên lịch.`;
@@ -1150,12 +1153,23 @@ async function main() {
     if (!global.__MEDIA_PROXY_STARTED__) {
       global.__MEDIA_PROXY_STARTED__ = true;
       const handler = createMediaHandler({ drive });
+      const sorter = createSorter({
+        sheets, drive, queueSheetId: QUEUE_SHEET_ID, cancelledRowNums,
+        shopName: (k) => SHOP[k]?.name || k,
+        onSaved: (batchId) => confirmBatch({ client, sheets, batchId }),
+      });
+      renderStore.cleanup().catch(() => {});
+      setInterval(() => renderStore.cleanup().catch(() => {}), 24 * 60 * 60 * 1000);
+      if (!renderStore.persistent()) console.warn("[SORTER] Chưa nối folder Drive (DRIVE_SAVE_URL): bot khởi động lại là mất ảnh đã đổi nền");
       const port = process.env.PORT || 3000;
       http.createServer(async (req, res) => {
         try {
           const u = new URL(req.url, `http://${req.headers.host || "localhost"}`);
           if (u.pathname === "/batch-confirm") {
             return handleBatchConfirm(req, res, u, { client, sheets });
+          }
+          if (u.pathname === SORTER_PREFIX || u.pathname.startsWith(`${SORTER_PREFIX}/`)) {
+            return await sorter.handle(req, res, u);
           }
         } catch (e) {
           console.error("[HTTP] dispatcher error:", e.message);
@@ -1266,5 +1280,5 @@ if (require.main === module) {
 // v8: export hàm thuần để test offline (không side-effect — main() chỉ chạy khi là entrypoint)
 module.exports = {
   canonSku, sortTabsNewestFirst, tabDateKey, withTimeout,
-  prioritizeVideosFirst, chunkLinesForDiscord, pickPostedValue, jobSkipReason, tick, publishJob
+  defaultOrder, chunkLinesForDiscord, pickPostedValue, jobSkipReason, tick, publishJob, confirmBatch
 };

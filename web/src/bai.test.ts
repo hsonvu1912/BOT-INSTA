@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { anhCanDoi, CHUNG_DAU, doiBia, gioDang, mauCua, tuMayChu, type Bai } from './bai';
+import { tinhHet } from './tinh';
+
+const slide = (id: string, video = false) => ({ id, name: `${id}.${video ? 'mp4' : 'jpg'}`, video });
+const bai = (m: Partial<Bai> = {}): Bai => ({ key: 'k', sku: 'AAA1', time: 0, status: 'DRAFT', permalink: '', media: [slide('v', true), slide('a'), slide('b')], renders: {}, lost: false, error: null, khoa: false, bo: false, nen: null, kinh: null, giu: {}, daLam: '', ...m });
+
+describe('nền từng bài', () => {
+  it('so le lần lượt; bài có màu riêng không làm lệch nhịp', () => {
+    const c = { ...CHUNG_DAU, kieu: 'sole' as const, soLe: ['x', 'y'] };
+    expect([0, 1, 2, 3].map((i) => mauCua(c, { nen: i === 1 ? 'z' : null }, i))).toEqual(['x', 'z', 'x', 'y']);
+  });
+  it('chỉ ảnh bìa được đổi; bìa là video hoặc giữ nền gốc thì không có gì để đổi', () => {
+    expect(anhCanDoi(bai(), 'x')).toBe(null);
+    const b = bai({ media: doiBia(bai().media, 'b') });
+    expect(anhCanDoi(b, 'x')).toBe('b');
+    expect(anhCanDoi(b, 'goc')).toBe(null);
+    expect(anhCanDoi({ ...b, giu: { b: true } }, 'x')).toBe(null);
+  });
+  it('bài đã bỏ không tính vào nhịp so le', () => {
+    const c = { ...CHUNG_DAU, kieu: 'sole' as const, soLe: ['x', 'y'] };
+    const t = tinhHet([bai({ key: '1' }), bai({ key: '2', bo: true }), bai({ key: '3' })], c, { tt: new Map(), loi: new Map() });
+    expect([...t].map(([k, v]) => k + v.mau)).toEqual(['1x', '3y']);
+  });
+});
+
+it('mở lại đợt đã lên lịch: ảnh cũ dùng tiếp cho tới khi đổi màu', () => {
+  const ui = { nen: null, kinh: null, giu: {}, chung: { ...CHUNG_DAU, kieu: 'cung' as const, cung: 'giay-kem' } };
+  const { khoa: _k, bo: _b, nen: _n, kinh: _i, giu: _g, daLam: _d, ...p } = bai({ media: [slide('a'), slide('b')], renders: { a: 'nen-1' } });
+  const { bai: ds, chung } = tuMayChu({ shop: '', canCut: true, persistent: true, posts: [{ ...p, ui, locked: false, skipped: false }] });
+  const kho = { tt: new Map(), loi: new Map() };
+  expect(tinhHet(ds, chung, kho).get('k')!.san).toBe(true);
+  // đổi ảnh bìa ⇒ màu theo ảnh bìa mới, phải làm lại
+  expect(tinhHet([{ ...ds[0], media: doiBia(ds[0].media, 'b') }], chung, kho).get('k')).toMatchObject({ san: false, id: 'b' });
+  expect(tinhHet(ds, { ...chung, cung: 'giay-gach' }, kho).get('k')!.san).toBe(false);
+});
+
+it('giờ đăng tính giống bot', () => {
+  const m = 60_000;
+  expect(gioDang([-60 * m, -55 * m, -50 * m], 0)).toEqual([2 * m, 7 * m, 12 * m]);
+  expect(gioDang([-5 * m, 30 * m], 0)).toEqual([2 * m, 30 * m]);
+});

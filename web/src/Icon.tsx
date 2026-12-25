@@ -1,0 +1,21 @@
+const D = {
+  bo: <path d="M6 6l12 12M18 6L6 18" />,
+  video: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none" />,
+  nhieu: (
+    <>
+      <rect x="4" y="8" width="12" height="12" rx="2.5" fill="currentColor" stroke="none" />
+      <path d="M9 4.8h8.2a2 2 0 0 1 2 2V15" />
+    </>
+  ),
+  ly: <path d="M6 3.5h12l-1.6 15.2a2 2 0 0 1-2 1.8H9.6a2 2 0 0 1-2-1.8zM6.8 11h10.4" />,
+  sao: <path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" />,
+  khoa: <path d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z" />,
+  trai: <path d="M14.5 5l-7 7 7 7" />,
+  phai: <path d="M9.5 5l7 7-7 7" />,
+  canh: <path d="M12 4l9 16H3zM12 10v4.5M12 17.4v.1" />,
+};
+export const Icon = ({ ten }: { ten: keyof typeof D }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {D[ten]}
+  </svg>
+);

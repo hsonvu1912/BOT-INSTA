@@ -47,11 +47,40 @@ async function appendJob(sheets, { queueSheetId, job }) {
   });
 }
 
+// Cột R (media_plan) thêm sau. Sheet nào chưa có đủ 18 cột thì Google báo lỗi khi đọc A:R ⇒ lùi về A:Q, bot vẫn đăng
+// như cũ; trang sắp xếp sẽ tự thêm cột ở lần lưu đầu tiên (ensurePlanColumn).
+let readRange = "A:R";
+async function readQueue(sheets, queueSheetId) {
+  try {
+    return await sheets.spreadsheets.values.get({ spreadsheetId: queueSheetId, range: `${QUEUE_TAB}!${readRange}` });
+  } catch (e) {
+    if (readRange !== "A:R" || !/exceeds grid limits/i.test(e.message || "")) throw e;
+    readRange = "A:Q";
+    return sheets.spreadsheets.values.get({ spreadsheetId: queueSheetId, range: `${QUEUE_TAB}!${readRange}` });
+  }
+}
+
+async function ensurePlanColumn(sheets, { queueSheetId }) {
+  const cell = { spreadsheetId: queueSheetId, range: `${QUEUE_TAB}!R1` };
+  let r;
+  try { r = await sheets.spreadsheets.values.get(cell); }
+  catch (e) {
+    if (!/exceeds grid limits/i.test(e.message || "")) throw e;
+    const meta = await sheets.spreadsheets.get({ spreadsheetId: queueSheetId, fields: "sheets(properties(sheetId,title,gridProperties(columnCount)))" });
+    const p = (meta.data.sheets || []).map((s) => s.properties).find((x) => x.title === QUEUE_TAB);
+    if (!p) throw e;
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: queueSheetId, requestBody: { requests: [
+      { appendDimension: { sheetId: p.sheetId, dimension: "COLUMNS", length: 18 - p.gridProperties.columnCount } }
+    ] } });
+  }
+  const title = String(r?.data?.values?.[0]?.[0] ?? "").trim();
+  if (title && title !== "media_plan") throw new Error(`Cột R của sheet ${QUEUE_TAB} đang dùng cho "${title}". Hãy dời cột đó đi: bot cần cột R để nhớ ảnh bìa và nền.`);
+  if (!title) await sheets.spreadsheets.values.update({ ...cell, valueInputOption: "RAW", requestBody: { values: [["media_plan"]] } });
+  readRange = "A:R";
+}
+
 async function fetchAllJobs(sheets, { queueSheetId }) {
-  const r = await sheets.spreadsheets.values.get({
-    spreadsheetId: queueSheetId,
-    range: `${QUEUE_TAB}!A:Q`
-  });
+  const r = await readQueue(sheets, queueSheetId);
   const rows = r.data.values || [];
   if (rows.length <= 1) return { header: rows[0] || [], items: [] };
 
@@ -77,7 +106,8 @@ async function fetchAllJobs(sheets, { queueSheetId }) {
       ig_permalink: get(13),
       published_at: get(14),
       batch_id: get(15),
-      first_media_id: get(16)
+      first_media_id: get(16),
+      media_plan: get(17)
     };
   });
 
@@ -85,16 +115,20 @@ async function fetchAllJobs(sheets, { queueSheetId }) {
 }
 
 // Columns: J=status, K=attempts, L=last_error, M=ig_media_id, N=ig_permalink, O=published_at
+// E, Q, R chỉ trang sắp xếp ghi: giờ đăng, ảnh bìa, kế hoạch ảnh (src/plan.js)
 const PATCH_COLS = {
+  scheduled_time: "E",
   status: "J",
   attempts: "K",
   last_error: "L",
   ig_media_id: "M",
   ig_permalink: "N",
-  published_at: "O"
+  published_at: "O",
+  first_media_id: "Q",
+  media_plan: "R"
 };
 
-async function updateRow(sheets, { queueSheetId, rowNum, patch }) {
+function patchCells(rowNum, patch) {
   // v8: CHỈ ghi các field có mặt trong patch. Bản cũ ghi nguyên khối J:O nên
   // patch thiếu field nào là field đó bị xoá trắng (mất attempts/permalink âm thầm).
   const data = [];
@@ -106,6 +140,16 @@ async function updateRow(sheets, { queueSheetId, rowNum, patch }) {
       values: [[key === "attempts" ? String(v ?? "") : (v ?? "")]]
     });
   }
+  return data;
+}
+
+async function updateRow(sheets, { queueSheetId, rowNum, patch }) {
+  return updateRows(sheets, { queueSheetId, rows: [{ rowNum, patch }] });
+}
+
+/** Ghi nhiều dòng trong MỘT lệnh: hoặc vào hết, hoặc không vào gì. */
+async function updateRows(sheets, { queueSheetId, rows }) {
+  const data = rows.flatMap(({ rowNum, patch }) => patchCells(rowNum, patch));
   if (!data.length) return;
 
   await sheets.spreadsheets.values.batchUpdate({
@@ -123,4 +167,4 @@ async function readRowCreatedAt(sheets, { queueSheetId, rowNum }) {
   return (r.data.values?.[0]?.[0] ?? "").toString();
 }
 
-module.exports = { nowVn, parseVnDatetime, appendJob, fetchAllJobs, updateRow, readRowCreatedAt };
+module.exports = { nowVn, parseVnDatetime, appendJob, fetchAllJobs, updateRow, updateRows, ensurePlanColumn, readRowCreatedAt };
