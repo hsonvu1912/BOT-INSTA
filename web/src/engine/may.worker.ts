@@ -1,4 +1,5 @@
 // Thợ vẽ: dựng nền mới bằng card đồ hoạ, ngoài luồng giao diện. Nói chuyện qua `may.ts`.
+import { docAnhSang, type AnhSang } from './anhsang';
 import type { Van } from './chatlieu';
 import type { Cua } from './khung';
 import { tronAnh } from './phantich-anh';
@@ -27,6 +28,8 @@ interface Muc {
   pt: PhanTichGon;
   /** bản nhỏ đang nằm trong card đồ hoạ */
   nho: Goi | null;
+  /** ánh sáng đèn trong kính, tính lần đầu khi món này được đánh dấu thuỷ tinh */
+  sang?: AnhSang;
 }
 const kho = new Map<string, Muc>();
 const RONG_XEM = 1000;
@@ -54,6 +57,19 @@ async function layNho(id: string): Promise<Goi> {
   let dem = 0;
   for (const [, k] of [...kho].reverse()) if (k.nho && ++dem > SO_GIU) (layMay().xa(k.nho), (k.nho = null));
   return m.nho;
+}
+
+/** Kính có màu thì đọc bản đồ ánh sáng rồi đưa vào card đồ hoạ; món khác bỏ qua. */
+async function napSang(m: Muc, g: Goi, kieu: KieuVe): Promise<void> {
+  if (g.sang || !kieu.thuyTinh || Math.hypot(...m.pt.sacKinh) < 0.2) return;
+  if (!m.sang) {
+    const [a, c] = await haiAnh(m);
+    const { phong, duc, hop, w, h } = m.pt;
+    m.sang = docAnhSang(tronAnh(a, c, RONG_XEM, m.net), { w, h, du: phong }, duc, hop);
+    a.close();
+    c.close();
+  }
+  layMay().napSang(g, m.sang);
 }
 
 async function napVan(van: Van | undefined) {
@@ -102,6 +118,7 @@ async function lam(v: Viec): Promise<unknown> {
     case 've': {
       await napVan(v.kieu.van);
       const g = await layNho(v.id);
+      await napSang(kho.get(v.id)!, g, v.kieu);
       layMay().ve(g, v.kieu, v.cua, v.rong, v.cao, v.goc);
       return canvas.transferToImageBitmap();
     }
@@ -114,6 +131,7 @@ async function lam(v: Viec): Promise<unknown> {
       a.close();
       c.close();
       try {
+        await napSang(m, g, v.kieu);
         layMay().ve(g, v.kieu, v.cua, v.rong, v.cao);
         return await canvas.convertToBlob({ type: v.dinh, quality: 0.93 });
       } finally {
