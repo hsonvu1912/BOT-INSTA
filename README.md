@@ -42,7 +42,7 @@ node ../sorter.test.js                   # test phía bot
 
 ## Flash sale 24 giờ (Màu Mè)
 
-Báo cáo 11h đề xuất món (2 ngày một đợt) → trạm `discord-relay` gọi `POST /flash-sale` → bot soát kho, vẽ ảnh, gửi vào Discord kèm nút **Đăng** / **Bỏ qua** → có người bấm Đăng thì bot soát kho lần nữa rồi đăng bài và story → hết 24 giờ bot nhắc trả lại giá trong kho. Không ai bấm thì không đăng gì. Bot chỉ đọc kho, không ghi.
+Báo cáo 11h đề xuất món (2 ngày một đợt) → trạm `discord-relay` gọi `POST /flash-sale` → bot soát kho, vẽ ảnh, gửi vào Discord kèm nút **Đăng** / **Bỏ qua** → có người bấm Đăng thì bot soát kho lần nữa rồi đăng story (không đăng bài) → hết 24 giờ bot nhắc trả lại giá trong kho. Không ai bấm thì không đăng gì. Bot chỉ đọc kho, không ghi.
 
 | Biến môi trường | Để làm gì |
 |---|---|

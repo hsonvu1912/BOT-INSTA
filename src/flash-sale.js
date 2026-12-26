@@ -1,12 +1,12 @@
 /**
- * flash-sale — bài FLASH SALE 24 GIỜ của Màu Mè, có người duyệt (26/12/2026).
+ * flash-sale — story FLASH SALE 24 GIỜ của Màu Mè, có người duyệt (26/12/2026). Chỉ đăng story, không đăng bài (user chốt 26/12).
  *
  *   báo cáo 11h (2 ngày một đợt) → trạm chuyển tin POST /flash-sale → bot dựng ảnh, gửi vào Discord kèm nút Đăng / Bỏ qua
- *   → có người bấm Đăng → soát kho lần nữa → bài đăng + story → sau 24 giờ nhắc trả lại giá trên web.
+ *   → có người bấm Đăng → soát kho lần nữa → đăng story → sau 24 giờ nhắc trả lại giá trên web.
  *
  * NGUYÊN TẮC
  *  - Không ai bấm thì không có gì lên Instagram.
- *  - Không bao giờ tự đăng lại khi không chắc bài đã lên hay chưa: báo người vào xem.
+ *  - Không bao giờ tự đăng lại khi không chắc story đã lên hay chưa: báo người vào xem.
  *  - Không ghi vào kho. Trạng thái nằm ở tab FLASH_SALE trong sheet hàng đợi, nên bot khởi động lại vẫn nhớ.
  *  - Việc phụ: lỗi ở đây không được chạm vào việc đăng drop. Thiếu biến FLASH_SALE_TOKEN thì cả tính năng tắt.
  */
@@ -15,7 +15,7 @@ const { DateTime } = require("luxon");
 const store = require("./render-store");
 const posterCut = require("./poster-cut");
 const { driveDirectDownloadUrl } = require("./drive");
-const { igCreateMediaContainerWithRetry, igPublishWithRetry, igGetPermalink, waitUntilFinished, isRateLimitError } = require("./ig");
+const { igCreateMediaContainerWithRetry, igPublishWithRetry, waitUntilFinished, isRateLimitError } = require("./ig");
 const D = require("./flash-data");
 const I = () => require("./flash-image"); // nạp lúc cần: thư viện vẽ hỏng hay tốn RAM cũng không dính tới việc đăng drop
 
@@ -83,7 +83,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
   const tell = (ch, content) => ch.send({ content, allowedMentions: { parse: [] } }); // chữ lấy từ kho không được gọi tên ai
   const channel = async (id) => { const c = await client.channels.fetch(id || channelId()); if (!c) throw new Error("không mở được kênh Discord"); return c; };
 
-  /* ===== Dựng bài ===== */
+  /* ===== Dựng ảnh ===== */
   /** Soát kho, lấy ảnh. Trả { items, dropped }: món không đăng được nằm ở dropped kèm lý do. */
   async function gather(proposal) {
     const { ok, dropped } = D.matchStock(proposal, await retry(() => D.loadStock(sheets, stockSheetId)));
@@ -99,18 +99,18 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     }
     return { items, dropped };
   }
-  async function render(items, until) { return { post: await I().renderPost(items, until), story: await I().renderStory(items, until), caption: D.captionOf(items, until) }; }
+  async function render(items, until) { return { story: await I().renderStory(items, until), info: D.infoOf(items) }; }
 
   const ledger = (items) => JSON.stringify(items.map(({ sku, was, sale, mark }) => ({ sku, was, sale, mark })));
   const buttons = (id) => [{ type: 1, components: [{ type: 2, style: 3, label: "Đăng", custom_id: `${PREFIX}dang:${id}` }, { type: 2, style: 2, label: "Bỏ qua", custom_id: `${PREFIX}bo:${id}` }] }];
   const droppedText = (list) => list.map((x) => `• ${x.title || x.sku}: ${x.why}`).join("\n");
   function preview(id, out, dropped) {
-    const head = `⚡ **Flash sale ${shop.name}: xem trước**\nBấm **Đăng** thì bot đăng cả bài lẫn story. Giờ kết thúc tính lại là 24 giờ kể từ lúc bấm.`;
-    const tail = dropped.length ? `\n\nKhông đưa vào bài:\n${droppedText(dropped)}` : "";
-    const cap = out.caption.split("\n").map((l) => `> ${l}`).join("\n"), room = 1990 - head.length - tail.length - 2;
+    const head = `⚡ **Flash sale ${shop.name}: xem trước**\nBấm **Đăng** thì bot đăng story này. Giờ kết thúc tính lại là 24 giờ kể từ lúc bấm.\n\nThông tin món, để trả lời khách:`;
+    const tail = dropped.length ? `\n\nKhông đưa vào story:\n${droppedText(dropped)}` : "";
+    const info = out.info.split("\n").map((l) => `> ${l}`).join("\n"), room = 1990 - head.length - tail.length - 1;
     return {
-      content: `${head}\n\n${cap.length > room ? `${cap.slice(0, room - 1)}…` : cap}${tail}`.slice(0, 2000),
-      files: [{ attachment: out.post, name: "bai-dang.jpg" }, { attachment: out.story, name: "story.jpg" }],
+      content: `${head}\n${info.length > room ? `${info.slice(0, room - 1)}…` : info}${tail}`.slice(0, 2000),
+      files: [{ attachment: out.story, name: "story.jpg" }],
       components: buttons(id), allowedMentions: { parse: [] },
     };
   }
@@ -139,8 +139,8 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       if (!items.length) return void (await tell(ch, `⚡ Flash sale ${shop.name}: hôm nay không món nào đăng được.\n${droppedText(dropped)}`));
       out = await render(items, untilFrom(T.now()));
     } catch (e) {
-      console.error(`[FLASH] dựng bài lỗi: ${short(e)}`);
-      return void (await tell(ch, `⚡ Flash sale ${shop.name}: chưa dựng được bài, chưa đăng gì. Lỗi: ${short(e)}`).catch(() => {}));
+      console.error(`[FLASH] dựng ảnh lỗi: ${short(e)}`);
+      return void (await tell(ch, `⚡ Flash sale ${shop.name}: chưa dựng được ảnh, chưa đăng gì. Lỗi: ${short(e)}`).catch(() => {}));
     }
     // Đề xuất cũ chưa ai bấm thì khép lại, tránh hai tin cùng còn nút
     for (const r of rows.filter((x) => x.trang_thai === S.WAIT)) { await book.set(r, { trang_thai: S.REPLACED }); await closeMessage(r, "⚡ Đề xuất này đã thay bằng bản mới hơn, chưa đăng gì."); }
@@ -197,7 +197,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     try { await interaction.deferUpdate(); } catch { return; }
     const say = (content) => interaction.followUp({ content, allowedMentions: { parse: [] } }).catch((e) => log(`không gửi được tin: ${short(e)}`));
     const edit = (o) => interaction.editReply({ allowedMentions: { parse: [] }, ...o }).catch((e) => log(`không sửa được tin: ${short(e)}`));
-    if (busy.size) return say("Bot đang đăng một bài flash sale, đợi xong đã nhé.");
+    if (busy.size) return say("Bot đang đăng một đợt flash sale, đợi xong đã nhé.");
     busy.add(id);
     const by = interaction.user?.displayName || interaction.user?.username || "ai đó";
     let row;
@@ -227,36 +227,33 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       return say(`Chưa đăng, vì không còn món nào đăng được:\n${droppedText(dropped)}`);
     }
     const changed = items.filter((x) => !wanted.some((w) => w.mark === x.mark)).map((x) => ({ sku: x.sku, title: D.titleOf(x), why: "giá, thông tin hoặc ảnh vừa đổi" }));
-    if (dropped.length || changed.length) { // bài khác với bài đã xem ⇒ phải xem lại
+    if (dropped.length || changed.length) { // khác với bản đã xem ⇒ phải xem lại
       const out = await render(items, untilFrom(T.now()));
       // Hiện bản mới TRƯỚC, ghi sổ SAU: Discord hỏng thì sổ vẫn giữ dấu cũ, lần bấm sau vẫn phải xem lại
       await show({ ...preview(row.id, out, dropped), attachments: [] });
       await book.set(row, { mon: ledger(items) });
-      return say(`Chưa đăng, vì có món vừa thay đổi:\n${droppedText([...dropped, ...changed])}\nBài mới ở trên, xem rồi bấm **Đăng** lại.`);
+      return say(`Chưa đăng, vì có món vừa thay đổi:\n${droppedText([...dropped, ...changed])}\nBản mới ở trên, xem rồi bấm **Đăng** lại.`);
     }
     const until = untilFrom(T.now()), out = await render(items, until);
     await say("Đang đăng, mất khoảng nửa phút.");
     await retry(() => book.set(row, { trang_thai: S.POSTING, het_luc: until.toISO(), nguoi_bam: by })); // ghi TRƯỚC khi đăng
 
     let mediaId;
-    try { mediaId = await publish(out.post, { caption: out.caption }); }
+    try { mediaId = await publish(out.story, { mediaType: "STORIES" }); }
     catch (e) {
       if (e.notPosted) {
         await retry(() => book.set(row, { trang_thai: S.WAIT, het_luc: "" }));
         throw isRateLimitError(e) ? new Error("Instagram đang giới hạn lượt đăng, đợi khoảng 30 phút") : e;
       }
       await book.set(row, { trang_thai: S.UNSURE, ghi_chu: short(e) }).catch(() => {});
-      return say(`⚠️ Mất liên lạc với Instagram đúng lúc đăng nên bot **không rõ bài đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại, story cũng chưa đăng.\nLỗi: ${short(e)}`);
+      return say(`⚠️ Mất liên lạc với Instagram đúng lúc đăng nên bot **không rõ story đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại.\nLỗi: ${short(e)}`);
     }
-    // Từ đây bài ĐÃ lên: mọi lỗi phía sau chỉ được báo, không được quay lại bước đăng
-    const link = await igGetPermalink({ igUserId: shop.igUserId, pageToken: shop.pageToken, mediaId }).catch(() => "");
-    const saved = await retry(() => book.set(row, { trang_thai: S.POSTED, link })).then(() => true, () => false);
-    let storyError = "";
-    try { await publish(out.story, { mediaType: "STORIES" }); } catch (e) { storyError = short(e); console.error(`[FLASH] story: ${storyError}`); }
-    log(`${row.id}: đã đăng ${link} story=${storyError ? "lỗi" : "ok"}`);
+    // Từ đây story ĐÃ lên: mọi lỗi phía sau chỉ được báo, không được quay lại bước đăng
+    const saved = await retry(() => book.set(row, { trang_thai: S.POSTED, ghi_chu: `story ${mediaId}` })).then(() => true, () => false);
+    log(`${row.id}: đã đăng story ${mediaId}`);
 
-    await edit({ content: `⚡ Flash sale ${shop.name}: ${by} đã đăng, ${D.untilText(until)}.${link ? `\n${link}` : ""}`, components: [], files: [{ attachment: out.post, name: "bai-dang.jpg" }, { attachment: out.story, name: "story.jpg" }], attachments: [] });
-    const lines = [storyError ? `✅ Bài đã lên Instagram.\n⚠️ Story chưa lên được. Tải ảnh story ở tin trên rồi đăng tay giúp. Lỗi: ${storyError}` : "✅ Bài và story đã lên Instagram."];
+    await edit({ content: `⚡ Flash sale ${shop.name}: ${by} đã đăng story, ${D.untilText(until)}.`, components: [], files: [{ attachment: out.story, name: "story.jpg" }], attachments: [] });
+    const lines = ["✅ Story đã lên Instagram."];
     if (test) lines.push("Đây là bản đăng thử, không cần sửa gì trong kho.");
     else lines.push(`\n**Cần làm trên kho** để web hiện đúng giá: điền giá sale (cột Y), hết giờ thì xoá đi.\n${priceList(items)}`);
     if (!saved) lines.push(`\n⚠️ Bot chưa ghi được sổ. Sửa giúp tab ${tab} dòng ${row.rowNum}: trạng thái thành "${S.POSTED}".`);
@@ -269,12 +266,12 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     for (const row of await book.all()) {
       if (row.trang_thai === S.POSTING && !busy.has(row.id)) {
         await book.set(row, { trang_thai: S.UNSURE, ghi_chu: "bot khởi động lại giữa lúc đăng" });
-        await tell(await channel(row.kenh), "⚠️ Bot khởi động lại đúng lúc đang đăng flash sale nên **không rõ bài đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại.");
+        await tell(await channel(row.kenh), "⚠️ Bot khởi động lại đúng lúc đang đăng flash sale nên **không rõ story đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại.");
       } else if (row.trang_thai === S.POSTED && row.het_luc && T.now() >= DateTime.fromISO(row.het_luc, { zone: ZONE })) {
         await book.set(row, { trang_thai: S.ENDED });
         if (test) continue;
         const skus = JSON.parse(row.mon).map((x) => x.sku).join(", ");
-        await tell(await channel(row.kenh), `⚡ Flash sale ${shop.name} đã hết 24 giờ. Nhớ xoá giá sale (cột Y) trong kho của: ${skus}, kèm những cái cùng mẫu nếu đã điền.${row.link ? `\nBài: ${row.link}` : ""}`);
+        await tell(await channel(row.kenh), `⚡ Flash sale ${shop.name} đã hết 24 giờ. Nhớ xoá giá sale (cột Y) trong kho của: ${skus}, kèm những cái cùng mẫu nếu đã điền.`);
       }
     }
   }

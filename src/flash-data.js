@@ -1,5 +1,5 @@
 /**
- * flash-data — phần ĐỌC và SOẠN CHỮ của flash sale 24h: đề xuất trong báo cáo 11h, kho, ảnh bìa trên Drive, lời bài.
+ * flash-data — phần ĐỌC và SOẠN CHỮ của flash sale 24h: đề xuất trong báo cáo 11h, kho, ảnh bìa trên Drive, thông tin món.
  * Không đăng gì, không ghi gì. Luồng chính ở src/flash-sale.js.
  */
 const { naturalSortByName, isJpeg } = require("./utils");
@@ -117,9 +117,9 @@ function describe(x) {
 }
 const untilText = (until) => `đến ${until.toFormat("HH:mm")} ngày ${until.toFormat("d/M")}`;
 
-function captionOf(items, until) {
-  const body = items.map((x) => `${titleOf(x)}: ${vnd(x.sale)} (${x.price && x.price !== x.was ? "giá đang bán" : "giá gốc"} ${vnd(x.was)})\n${describe(x)}`.trim());
-  return [`Flash sale 24 giờ, ${untilText(until)}.`, ...body, "Tình trạng như ảnh. Nhắn tin để mua."].join("\n\n");
+/** Tên, giá, kích thước, tình trạng từng món: hiện ở bản xem trước để người duyệt soát và trả lời khách */
+function infoOf(items) {
+  return items.map((x) => `${titleOf(x)}: ${vnd(x.sale)} (${x.price && x.price !== x.was ? "giá đang bán" : "giá gốc"} ${vnd(x.was)})\n${describe(x)}`.trim()).join("\n\n");
 }
 
-module.exports = { parseProposal, parseTab, loadStock, matchStock, findCover, download, captionOf, describe, sizeText, titleOf, untilText, vnd, IN_STOCK };
+module.exports = { parseProposal, parseTab, loadStock, matchStock, findCover, download, infoOf, describe, sizeText, titleOf, untilText, vnd, IN_STOCK };

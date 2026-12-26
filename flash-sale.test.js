@@ -14,13 +14,13 @@ fake("ig.js", {
   igCreateMediaContainerWithRetry: async (p) => { const kind = p.mediaType || "POST"; ig.calls.push(["tao", kind, p]); if (ig.fail[`tao-${kind}`]) throw ig.fail[`tao-${kind}`]; return `c-${kind}`; },
   waitUntilFinished: async () => {},
   igPublishWithRetry: async ({ creationId }) => { ig.calls.push(["dang", creationId]); if (ig.wait) await ig.wait; if (ig.fail[`dang-${creationId}`]) throw ig.fail[`dang-${creationId}`]; return "m1"; },
-  igGetPermalink: async () => "https://instagram.com/p/x", isRateLimitError: (e) => e?.response?.data?.error?.code === 4,
+  isRateLimitError: (e) => e?.response?.data?.error?.code === 4,
 });
 fake("poster-cut.js", { getCut: async () => { throw new Error("không có"); } });
 fake("render-store.js", { write: async () => {} });
 fake("drive.js", { driveDirectDownloadUrl: (id) => `https://ig-media/${id}` });
 let renders = 0;
-fake("flash-image.js", { prepare: async () => ({ ratio: 1.25, span: [0, 1] }), renderPost: async (i, u) => Buffer.from(`post${++renders}${u.toISO()}`), renderStory: async (i, u) => Buffer.from(`story${renders}${u.toISO()}`) });
+fake("flash-image.js", { prepare: async () => ({ ratio: 1.25, span: [0, 1] }), renderStory: async (i, u) => Buffer.from(`story${++renders}${u.toISO()}`) });
 const { createFlashSale, S, surelyNotPosted } = require("./src/flash-sale");
 const D = require("./src/flash-data");
 
@@ -74,42 +74,43 @@ test("gửi xem trước kèm hai nút, chưa đăng gì, ảnh bìa là ảnh j
   const w = world(); await w.f.receive({ id: "a1", text: TEXT });
   assert.equal(w.state(), S.WAIT); assert.equal(w.sent.length, 1); assert.equal(w.cover, "p2"); assert.deepEqual(posted(), []);
   assert.deepEqual(w.sent[0].components[0].components.map((b) => b.label), ["Đăng", "Bỏ qua"]);
+  assert.deepEqual(w.sent[0].files.map((f) => f.name), ["story.jpg"]);
   assert.ok(w.sent[0].content.length <= 2000 && w.sent[0].content.includes("Virgil Abloh x Prospect Life Itself 2021: 650.000đ (giá gốc 1.000.000đ)"));
   await w.f.receive({ id: "a1", text: TEXT }); assert.equal(w.sent.length, 1);
 });
-test("bấm Đăng: bài + story, hết giờ tính từ lúc bấm, sổ ghi đủ", async () => {
+test("bấm Đăng: chỉ story, không bài, hết giờ tính từ lúc bấm, sổ ghi đủ", async () => {
   const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.now = w.now.plus({ hours: 3, minutes: 5 });
   const said = await w.press("dang", "a1");
-  assert.deepEqual(posted(), ["c-POST", "c-STORIES"]); assert.equal(w.state(), S.POSTED);
-  assert.ok(ig.calls[0][2].caption.startsWith("Flash sale 24 giờ, đến 14:30 ngày 27/12.")); assert.ok(!ig.calls.find((c) => c[1] === "STORIES")[2].caption);
-  assert.ok(said.includes("Bài và story đã lên") && said.includes("VIĐĨ09042601: 650.000đ")); assert.deepEqual(w.sent[0].components, []);
-  const again = await w.press("dang", "a1"); assert.equal(posted().length, 2); assert.ok(again.includes("không đăng thêm"));
+  assert.deepEqual(ig.calls.map((c) => c[1]), ["STORIES", "c-STORIES"]); assert.equal(w.state(), S.POSTED); assert.ok(!ig.calls[0][2].caption);
+  assert.ok(w.sent[0].content.includes("đã đăng story, đến 14:30 ngày 27/12")); assert.equal(w.tab[1][9], "story m1");
+  assert.ok(said.includes("Story đã lên") && said.includes("VIĐĨ09042601: 650.000đ")); assert.deepEqual(w.sent[0].components, []);
+  const again = await w.press("dang", "a1"); assert.equal(posted().length, 1); assert.ok(again.includes("không đăng thêm"));
 });
 test("hai người cùng bấm: chỉ đăng một lần", async () => {
   const w = world(); await w.f.receive({ id: "a1", text: TEXT });
   let go; ig.wait = new Promise((r) => (go = r));
   const a = w.press("dang", "a1"); await new Promise((r) => setTimeout(r, 20)); const b = await w.press("dang", "a1"); go(); await a;
-  assert.ok(b.includes("đang đăng")); assert.deepEqual(posted(), ["c-POST", "c-STORIES"]);
+  assert.ok(b.includes("đang đăng")); assert.deepEqual(posted(), ["c-STORIES"]);
 });
 test("Bỏ qua: không đăng", async () => { const w = world(); await w.f.receive({ id: "a1", text: TEXT }); await w.press("bo", "a1"); assert.equal(w.state(), S.SKIPPED); assert.deepEqual(posted(), []); });
-test("một món vừa bán: không đăng, đưa bài mới cho xem lại; hết sạch thì thôi", async () => {
+test("một món vừa bán: không đăng, đưa bản mới cho xem lại; hết sạch thì thôi", async () => {
   const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.stock[1][2] = "Hết hàng";
   const said = await w.press("dang", "a1"); assert.deepEqual(posted(), []); assert.ok(said.includes("đã hết hàng")); assert.equal(w.state(), S.WAIT); assert.equal(w.sent[0].components.length, 1);
-  await w.press("dang", "a1"); assert.equal(posted().length, 2); assert.ok(!ig.calls[0][2].caption.includes("Ikea"));
+  assert.ok(!w.sent[0].content.split("Không đưa vào story")[0].includes("Ikea")); await w.press("dang", "a1"); assert.equal(posted().length, 1);
   const v = world(); await v.f.receive({ id: "a1", text: TEXT }); v.stock.forEach((r) => (r[2] = "Hết hàng")); await v.press("dang", "a1"); assert.equal(v.state(), S.SKIPPED); assert.deepEqual(posted(), []);
 });
 test("giá, chữ hoặc ảnh đổi sau khi xem trước: không đăng, phải xem lại rồi mới đăng", async () => {
   for (const doi of [(w) => (w.stock[0][23] = "900.000"), (w) => (w.stock[0][6] = "Tên khác"), (w) => (w.stock[0][9] = "Mẻ viền"), (w) => (w.anh = 2)]) {
     const w = world(); await w.f.receive({ id: "a1", text: TEXT }); doi(w);
     const said = await w.press("dang", "a1"); assert.deepEqual(posted(), []); assert.ok(said.includes("vừa đổi")); assert.equal(w.state(), S.WAIT); assert.equal(w.sent[0].components.length, 1);
-    await w.press("dang", "a1"); assert.equal(posted().length, 2);
+    await w.press("dang", "a1"); assert.equal(posted().length, 1);
   }
 });
 test("không hiện được bản mới thì sổ giữ dấu cũ: lần sau vẫn phải xem lại", async () => {
   const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.stock[0][23] = "900.000"; w.noEdit = true;
   await w.press("dang", "a1"); assert.deepEqual(posted(), []); assert.equal(w.state(), S.WAIT);
   w.noEdit = false; assert.ok((await w.press("dang", "a1")).includes("vừa đổi")); assert.deepEqual(posted(), []);
-  await w.press("dang", "a1"); assert.equal(posted().length, 2);
+  await w.press("dang", "a1"); assert.equal(posted().length, 1);
 });
 test("bấm từ kênh khác thì từ chối", async () => { const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.from = "kenh-khac"; for (const a of ["dang", "bo"]) assert.ok((await w.press(a, "a1")).includes("Chỉ duyệt được")); assert.deepEqual(posted(), []); assert.equal(w.state(), S.WAIT); });
 test("mọi tin bot gửi đều không gọi tên ai; mã món có chữ lạ bị bỏ", async () => {
@@ -124,19 +125,15 @@ test("cùng mẫu còn cái khác thì vẫn đăng, ghi mã của cái còn", a
   await w.f.receive({ id: "a1", text: TEXT }); const said = await w.press("dang", "a1"); assert.ok(said.includes("VIĐĨ09042602: 650.000đ") && !said.includes("VIĐĨ09042601"));
 });
 test("Instagram từ chối trước khi đăng: nút còn nguyên, bấm lại được", async () => {
-  const w = world(); await w.f.receive({ id: "a1", text: TEXT }); ig.fail["tao-POST"] = igErr(400, 9004);
+  const w = world(); await w.f.receive({ id: "a1", text: TEXT }); ig.fail["tao-STORIES"] = igErr(400, 9004);
   const said = await w.press("dang", "a1"); assert.ok(said.includes("chưa có gì lên Instagram")); assert.equal(w.state(), S.WAIT); assert.equal(w.sent[0].components.length, 1); assert.deepEqual(posted(), []);
   ig.fail = {}; await w.press("dang", "a1"); assert.equal(w.state(), S.POSTED);
 });
-test("đứt mạng đúng lúc đăng: KHÔNG RÕ, không story, không đăng lại", async () => {
-  const w = world(); await w.f.receive({ id: "a1", text: TEXT }); ig.fail["dang-c-POST"] = igErr();
-  const said = await w.press("dang", "a1"); assert.ok(said.includes("không rõ bài đã lên chưa")); assert.equal(w.state(), S.UNSURE);
-  ig.fail = {}; await w.press("dang", "a1"); assert.deepEqual(posted(), ["c-POST"]);
+test("đứt mạng đúng lúc đăng: KHÔNG RÕ, không đăng lại", async () => {
+  const w = world(); await w.f.receive({ id: "a1", text: TEXT }); ig.fail["dang-c-STORIES"] = igErr();
+  const said = await w.press("dang", "a1"); assert.ok(said.includes("không rõ story đã lên chưa")); assert.equal(w.state(), S.UNSURE);
+  ig.fail = {}; await w.press("dang", "a1"); assert.deepEqual(posted(), ["c-STORIES"]);
   assert.equal(surelyNotPosted(igErr(500, 2)), false); assert.equal(surelyNotPosted(igErr(400, 4)), true);
-});
-test("story lỗi: bài vẫn tính là đã đăng, có báo", async () => {
-  const w = world(); await w.f.receive({ id: "a1", text: TEXT }); ig.fail["tao-STORIES"] = igErr(400, 100);
-  const said = await w.press("dang", "a1"); assert.ok(said.includes("Story chưa lên được")); assert.equal(w.state(), S.POSTED);
 });
 test("sổ hỏng trước khi đăng thì không đăng", async () => { const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.sheetDown = true; await w.press("dang", "a1"); assert.deepEqual(posted(), []); });
 test("shop đang tạm dừng thì không đăng", async () => { const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.paused = true; assert.ok((await w.press("dang", "a1")).includes("tạm dừng")); assert.deepEqual(posted(), []); assert.equal(w.state(), S.WAIT); });
@@ -157,7 +154,7 @@ test("bot tắt giữa lúc đăng: bật lại thì báo người, không đăn
 test("đăng thử: sổ riêng, không nhắc sửa kho", async () => {
   const w = world(); await w.f.receive({ id: "a0", text: TEXT }); assert.equal(w.tabName, "FLASH_SALE");
   const v = world(); v.test = true; v.f = v.make(); await v.f.receive({ id: "a1", text: TEXT }); assert.equal(v.tabName, "FLASH_SALE_TEST");
-  const said = await v.press("dang", "a1"); assert.equal(posted().length, 2); assert.ok(said.includes("bản đăng thử") && !said.includes("cột Y"));
+  const said = await v.press("dang", "a1"); assert.equal(posted().length, 1); assert.ok(said.includes("bản đăng thử") && !said.includes("cột Y"));
   const n = v.sent.length; v.now = v.now.plus({ hours: 25 }); await v.f.sweep(); assert.equal(v.sent.length, n); assert.equal(v.state(), S.ENDED);
 });
 test("không món nào có ảnh: báo lý do, không có nút", async () => { const w = world(); w.noPhoto = { has: () => true }; await w.f.receive({ id: "a1", text: TEXT }); assert.ok(w.sent[0].content.includes("không có ảnh trên Drive")); assert.ok(!w.sent[0].components); });
@@ -172,13 +169,13 @@ test("cửa nhận: sai mã, sai kiểu, quá dài, chưa đặt biến đều b
 });
 test("giá cũ lấy theo kho: đang sale, vừa hạ giá, điền sẵn giá flash, đã rẻ hơn", () => {
   const go = (price, sale) => D.matchStock([{ sku: "A1", was: 1000000, sale: 650000 }], D.parseTab([HEAD, kho("A1", "Còn hàng", "Ikea", "Fryebo", price, { sale })]));
-  const cap = (r) => D.captionOf(r.ok, DateTime.fromISO("2026-12-27T12:00")).split("\n")[2];
+  const cap = (r) => D.infoOf(r.ok).split("\n")[0];
   assert.equal(cap(go("1.000.000", "")), "Ikea Fryebo: 650.000đ (giá gốc 1.000.000đ)");
   assert.equal(cap(go("1.200.000", "900.000 ₫")), "Ikea Fryebo: 650.000đ (giá đang bán 900.000đ)");
   assert.equal(go("800.000", "").ok[0].was, 800000); assert.equal(go("1.000.000", "650.000").ok[0].was, 1000000);
   assert.equal(go("1.000.000", "600.000").ok.length, 0); assert.equal(go("650.000", "").ok.length, 0);
 });
-test("lời bài: kích thước, tình trạng, tab kho kiểu cũ", () => {
+test("thông tin món: kích thước, tình trạng, tab kho kiểu cũ", () => {
   assert.equal(D.sizeText("d267mm"), "đường kính 267mm"); assert.equal(D.describe({ category: "Bình Hoa", material: "Kim loại, Thủy tinh, nhựa ABS", size: "", condition: "" }), "Bình hoa kim loại, thủy tinh, nhựa ABS."); assert.equal(D.sizeText("d381 x 685mm"), "đường kính 381 x 685mm"); assert.equal(D.describe({ category: "Đèn bàn", material: "Kim loại", size: "", condition: "Như ảnh, còn hộp,2x AA" }), "Đèn bàn kim loại. Còn hộp, 2x AA."); assert.equal(D.sizeText("Bình: 130 x 130 x 300mm\nCốc: "), "bình 130 x 130 x 300mm");
   assert.equal(D.describe({ category: "Đèn bàn", material: "Nhựa", size: "90 x 90 x 360mm", condition: "Như ảnh, không kèm pin (AA 1,2v)" }), "Đèn bàn nhựa, 90 x 90 x 360mm. Không kèm pin (AA 1,2v).");
   const r = Array(24).fill(""); r[2] = "Còn hàng"; r[4] = "Byon Carafe\n\nChất liệu: Thủy tinh\n\nPhân Loại: Cốc và Bình\n\nTình trạng: Như ảnh\n\nKích thước: 10mm"; r[11] = "BY1"; r[23] = "1.100.000";
