@@ -11,6 +11,7 @@ const vnd = (n) => `${String(n).replace(/\B(?=(\d{3})+$)/g, ".")}đ`;
 const skuKey = (s) => tidy(s).toUpperCase();
 
 const MAX_ITEMS = 3;
+const SKU = /^[\p{L}\p{M}\p{N}\u200e '._*()\/+-]{1,60}$/u; // mã món trong kho; chữ lạ (@, <, >, `…) thì bỏ
 
 /**
  * Mỗi món trong báo cáo là một khối, cách nhau bằng dòng trống:
@@ -24,7 +25,7 @@ function parseProposal(text) {
     if (!m || /\(Burger\)/.test(m[2])) continue;
     const note = m[5] || "", cut = note.lastIndexOf(" · ");
     const item = { sku: tidy(cut >= 0 ? note.slice(cut + 3) : m[1]), was: money(m[3]), sale: money(m[4]) };
-    if (item.sku && item.sale > 0 && item.sale < item.was) out.push(item);
+    if (SKU.test(item.sku) && item.sale > 0 && item.sale < item.was) out.push(item);
   }
   return out.slice(0, MAX_ITEMS);
 }
@@ -86,7 +87,7 @@ async function findCover(drive, skus) {
     const names = [...new Set([sku.normalize("NFC"), sku.normalize("NFD")])].map((n) => `name='${q(n)}'`).join(" or ");
     const folders = await listAll(drive, { q: `mimeType='application/vnd.google-apps.folder' and trashed=false and (${names})`, fields: "nextPageToken, files(id,name)" });
     for (const f of folders) {
-      const photos = (await listAll(drive, { q: `'${f.id}' in parents and trashed=false`, fields: "nextPageToken, files(id,name)" })).filter((x) => isJpeg(x.name)).sort(naturalSortByName);
+      const photos = (await listAll(drive, { q: `'${f.id}' in parents and trashed=false`, fields: "nextPageToken, files(id,name,md5Checksum)" })).filter((x) => isJpeg(x.name)).sort(naturalSortByName);
       if (photos.length) return photos[0];
     }
   }

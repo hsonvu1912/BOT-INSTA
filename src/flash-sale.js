@@ -80,6 +80,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
 
   /** 24 giờ kể từ bây giờ, làm tròn lên nửa tiếng cho dễ đọc */
   const untilFrom = (now) => { const t = now.plus({ hours: 24 }); return t.plus({ minutes: (30 - (t.minute % 30)) % 30 }).startOf("minute"); };
+  const tell = (ch, content) => ch.send({ content, allowedMentions: { parse: [] } }); // chữ lấy từ kho không được gọi tên ai
   const channel = async (id) => { const c = await client.channels.fetch(id || channelId()); if (!c) throw new Error("không mở được kênh Discord"); return c; };
 
   /* ===== Dựng bài ===== */
@@ -91,12 +92,15 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       const cover = await retry(() => D.findCover(drive, it.skus));
       if (!cover) { dropped.push({ sku: it.sku, title: D.titleOf(it), why: "không có ảnh trên Drive" }); continue; }
       const cut = await posterCut.getCut(cover.id).then((r) => r.body).catch((e) => { log(`không có đường cắt của ${it.sku}, để nguyên ảnh: ${short(e)}`); return null; });
-      items.push({ ...it, photo: await I().prepare(await retry(() => D.download(drive, cover.id)), cut) });
+      // Dấu của đúng những gì người duyệt nhìn thấy: chữ, giá, ảnh bìa. Lúc bấm Đăng mà dấu khác thì phải xem lại.
+      const mark = crypto.createHash("sha256").update(JSON.stringify([it.brand, it.name, D.describe(it), it.price, it.was, it.sale, cover.id, cover.md5Checksum || ""])).digest("hex").slice(0, 16);
+      items.push({ ...it, mark, photo: await I().prepare(await retry(() => D.download(drive, cover.id)), cut) });
     }
     return { items, dropped };
   }
   async function render(items, until) { return { post: await I().renderPost(items, until), story: await I().renderStory(items, until), caption: D.captionOf(items, until) }; }
 
+  const ledger = (items) => JSON.stringify(items.map(({ sku, was, sale, mark }) => ({ sku, was, sale, mark })));
   const buttons = (id) => [{ type: 1, components: [{ type: 2, style: 3, label: "Đăng", custom_id: `${PREFIX}dang:${id}` }, { type: 2, style: 2, label: "Bỏ qua", custom_id: `${PREFIX}bo:${id}` }] }];
   const droppedText = (list) => list.map((x) => `• ${x.title || x.sku}: ${x.why}`).join("\n");
   function preview(id, out, dropped) {
@@ -112,7 +116,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
 
   async function closeMessage(row, note) {
     if (!row.tin_nhan) return;
-    try { const m = await (await channel(row.kenh)).messages.fetch(row.tin_nhan); await m.edit({ content: note, components: [] }); }
+    try { const m = await (await channel(row.kenh)).messages.fetch(row.tin_nhan); await m.edit({ content: note, components: [], allowedMentions: { parse: [] } }); }
     catch (e) { log(`không sửa được tin cũ: ${short(e)}`); }
   }
 
@@ -131,15 +135,15 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     let out, items, dropped;
     try {
       ({ items, dropped } = await gather(proposal));
-      if (!items.length) return void (await ch.send(`⚡ Flash sale ${shop.name}: hôm nay không món nào đăng được.\n${droppedText(dropped)}`));
+      if (!items.length) return void (await tell(ch, `⚡ Flash sale ${shop.name}: hôm nay không món nào đăng được.\n${droppedText(dropped)}`));
       out = await render(items, untilFrom(T.now()));
     } catch (e) {
       console.error(`[FLASH] dựng bài lỗi: ${short(e)}`);
-      return void (await ch.send(`⚡ Flash sale ${shop.name}: chưa dựng được bài, chưa đăng gì. Lỗi: ${short(e)}`).catch(() => {}));
+      return void (await tell(ch, `⚡ Flash sale ${shop.name}: chưa dựng được bài, chưa đăng gì. Lỗi: ${short(e)}`).catch(() => {}));
     }
     // Đề xuất cũ chưa ai bấm thì khép lại, tránh hai tin cùng còn nút
     for (const r of rows.filter((x) => x.trang_thai === S.WAIT)) { await book.set(r, { trang_thai: S.REPLACED }); await closeMessage(r, "⚡ Đề xuất này đã thay bằng bản mới hơn, chưa đăng gì."); }
-    await book.add({ id, tao_luc: T.now().toISO(), trang_thai: S.WAIT, mon: JSON.stringify(items.map(({ sku, was, sale }) => ({ sku, was, sale }))), kenh: ch.id || channelId() });
+    await book.add({ id, tao_luc: T.now().toISO(), trang_thai: S.WAIT, mon: ledger(items), kenh: ch.id || channelId() });
     try {
       const m = await ch.send(preview(id, out, dropped));
       const row = await book.find(id); if (row) await book.set(row, { tin_nhan: m.id });
@@ -191,13 +195,14 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     // Discord chỉ nhận MỘT lần trả lời cho mỗi lượt bấm: hai bản bot cùng chạy lúc cập nhật thì bản chậm dừng ở đây
     try { await interaction.deferUpdate(); } catch { return; }
     const say = (content) => interaction.followUp({ content, allowedMentions: { parse: [] } }).catch((e) => log(`không gửi được tin: ${short(e)}`));
-    const edit = (o) => interaction.editReply(o).catch((e) => log(`không sửa được tin: ${short(e)}`));
+    const edit = (o) => interaction.editReply({ allowedMentions: { parse: [] }, ...o }).catch((e) => log(`không sửa được tin: ${short(e)}`));
     if (busy.size) return say("Bot đang đăng một bài flash sale, đợi xong đã nhé.");
     busy.add(id);
     const by = interaction.user?.displayName || interaction.user?.username || "ai đó";
     let row;
     try {
       row = await book.find(id);
+      if (row && interaction.channelId !== row.kenh) return await say("Chỉ duyệt được trong kênh mà bot đã gửi bản xem trước.");
       if (!row) return await say("Không tìm thấy đề xuất này trong sổ, chưa đăng gì.");
       if (row.trang_thai !== S.WAIT) { await edit({ components: [] }); return await say(`Đề xuất này đang ở trạng thái "${row.trang_thai}", không đăng thêm.`); }
       if (act === "bo") {
@@ -220,11 +225,12 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by, ghi_chu: "hết món" });
       return say(`Chưa đăng, vì không còn món nào đăng được:\n${droppedText(dropped)}`);
     }
-    if (dropped.length) { // bài khác với bài đã xem ⇒ phải xem lại
+    const changed = items.filter((x) => !wanted.some((w) => w.mark === x.mark)).map((x) => ({ sku: x.sku, title: D.titleOf(x), why: "giá, thông tin hoặc ảnh vừa đổi" }));
+    if (dropped.length || changed.length) { // bài khác với bài đã xem ⇒ phải xem lại
       const out = await render(items, untilFrom(T.now()));
-      await book.set(row, { mon: JSON.stringify(items.map(({ sku, was, sale }) => ({ sku, was, sale }))) });
+      await book.set(row, { mon: ledger(items) });
       await edit({ ...preview(row.id, out, dropped), attachments: [] });
-      return say(`Chưa đăng, vì có món vừa thay đổi:\n${droppedText(dropped)}\nBài mới ở trên, xem rồi bấm **Đăng** lại.`);
+      return say(`Chưa đăng, vì có món vừa thay đổi:\n${droppedText([...dropped, ...changed])}\nBài mới ở trên, xem rồi bấm **Đăng** lại.`);
     }
     const until = untilFrom(T.now()), out = await render(items, until);
     await say("Đang đăng, mất khoảng nửa phút.");
@@ -261,12 +267,12 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     for (const row of await book.all()) {
       if (row.trang_thai === S.POSTING && !busy.has(row.id)) {
         await book.set(row, { trang_thai: S.UNSURE, ghi_chu: "bot khởi động lại giữa lúc đăng" });
-        await (await channel(row.kenh)).send("⚠️ Bot khởi động lại đúng lúc đang đăng flash sale nên **không rõ bài đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại.");
+        await tell(await channel(row.kenh), "⚠️ Bot khởi động lại đúng lúc đang đăng flash sale nên **không rõ bài đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại.");
       } else if (row.trang_thai === S.POSTED && row.het_luc && T.now() >= DateTime.fromISO(row.het_luc, { zone: ZONE })) {
         await book.set(row, { trang_thai: S.ENDED });
         if (test) continue;
         const skus = JSON.parse(row.mon).map((x) => x.sku).join(", ");
-        await (await channel(row.kenh)).send(`⚡ Flash sale ${shop.name} đã hết 24 giờ. Nhớ xoá giá sale (cột Y) trong kho của: ${skus}, kèm những cái cùng mẫu nếu đã điền.${row.link ? `\nBài: ${row.link}` : ""}`);
+        await tell(await channel(row.kenh), `⚡ Flash sale ${shop.name} đã hết 24 giờ. Nhớ xoá giá sale (cột Y) trong kho của: ${skus}, kèm những cái cùng mẫu nếu đã điền.${row.link ? `\nBài: ${row.link}` : ""}`);
       }
     }
   }
