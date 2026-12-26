@@ -44,7 +44,7 @@ function world() {
     },
   } };
   const drive = { files: {
-    list: async ({ q }) => { const m = /name='([^']+)'/.exec(q); return { data: { files: m ? (w.noPhoto.has(m[1]) ? [] : [{ id: `f-${m[1]}`, name: m[1] }]) : [{ id: "v", name: "0.mp4" }, { id: "p10", name: "10.jpg" }, { id: "p2", name: "2.jpg" }] } }; },
+    list: async ({ q }) => { const m = /name='([^']+)'/.exec(q); return { data: { files: m ? (w.noPhoto.has(m[1]) ? [] : [{ id: `f-${m[1]}`, name: m[1] }]) : [{ id: "v", name: "0.mp4" }, { id: "p10", name: "10.jpg" }, { id: "p2", name: "2.jpg", md5Checksum: w.md5 || "a" }] } }; },
     get: async ({ fileId }) => { w.cover = fileId; return { data: new Uint8Array([1]).buffer }; },
   } };
   const msg = (o) => { const m = { id: `t${w.sent.length + 1}`, ...(typeof o === "string" ? { content: o } : o), edit: async (p) => Object.assign(m, p) }; w.sent.push(m); return m; };
@@ -56,7 +56,7 @@ function world() {
   w.press = async (act, id, f = w.f) => {
     const said = [], m = w.sent.find((x) => x.components?.length) || w.sent[0];
     let acked = false;
-    await f.onButton({ customId: `flash:${act}:${id}`, user: { username: "son" }, deferUpdate: async () => { if (acked) throw new Error("đã nhận"); acked = true; }, editReply: async (p) => Object.assign(m, p), followUp: async (o) => said.push(o.content) });
+    await f.onButton({ customId: `flash:${act}:${id}`, channelId: w.from || "kenh1", user: { username: "son" }, deferUpdate: async () => { if (acked) throw new Error("đã nhận"); acked = true; }, editReply: async (p) => Object.assign(m, p), followUp: async (o) => said.push(o.content) });
     return said.join("\n");
   };
   return w;
@@ -97,6 +97,21 @@ test("một món vừa bán: không đăng, đưa bài mới cho xem lại; hế
   const said = await w.press("dang", "a1"); assert.deepEqual(posted(), []); assert.ok(said.includes("đã hết hàng")); assert.equal(w.state(), S.WAIT); assert.equal(w.sent[0].components.length, 1);
   await w.press("dang", "a1"); assert.equal(posted().length, 2); assert.ok(!ig.calls[0][2].caption.includes("Ikea"));
   const v = world(); await v.f.receive({ id: "a1", text: TEXT }); v.stock.forEach((r) => (r[2] = "Hết hàng")); await v.press("dang", "a1"); assert.equal(v.state(), S.SKIPPED); assert.deepEqual(posted(), []);
+});
+test("giá, chữ hoặc ảnh đổi sau khi xem trước: không đăng, phải xem lại rồi mới đăng", async () => {
+  for (const doi of [(w) => (w.stock[0][23] = "900.000"), (w) => (w.stock[0][6] = "Tên khác"), (w) => (w.stock[0][9] = "Mẻ viền"), (w) => (w.md5 = "b")]) {
+    const w = world(); await w.f.receive({ id: "a1", text: TEXT }); doi(w);
+    const said = await w.press("dang", "a1"); assert.deepEqual(posted(), []); assert.ok(said.includes("vừa đổi")); assert.equal(w.state(), S.WAIT); assert.equal(w.sent[0].components.length, 1);
+    await w.press("dang", "a1"); assert.equal(posted().length, 2);
+  }
+});
+test("bấm từ kênh khác thì từ chối", async () => { const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.from = "kenh-khac"; for (const a of ["dang", "bo"]) assert.ok((await w.press(a, "a1")).includes("Chỉ duyệt được")); assert.deepEqual(posted(), []); assert.equal(w.state(), S.WAIT); });
+test("mọi tin bot gửi đều không gọi tên ai; mã món có chữ lạ bị bỏ", async () => {
+  const w = world(); w.stock[0][6] = "@everyone"; await w.f.receive({ id: "a1", text: TEXT }); await w.press("dang", "a1"); w.now = w.now.plus({ hours: 25 }); await w.f.sweep();
+  const v = world(); v.stock.forEach((r) => (r[2] = "Hết hàng")); await v.f.receive({ id: "a1", text: TEXT });
+  for (const m of [...w.sent, ...v.sent]) assert.deepEqual(m.allowedMentions, { parse: [] });
+  assert.deepEqual(D.parseProposal("**X**\n~~900.000đ~~ → **500.000đ** (giảm)\nNằm kho · <@123>"), []);
+  assert.equal(D.parseProposal("**X**\n~~900.000đ~~ → **500.000đ** (giảm)\nNằm kho · L'KH26032600")[0].sku, "L'KH26032600");
 });
 test("cùng mẫu còn cái khác thì vẫn đăng, ghi mã của cái còn", async () => {
   const w = world(); w.stock[0][2] = "Hết hàng"; w.stock.push(kho("VIĐĨ09042602", "Còn hàng", "Virgil Abloh x Prospect", "Life Itself 2021", "1.000.000"));
