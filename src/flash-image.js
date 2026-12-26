@@ -1,5 +1,5 @@
 /**
- * flash-image — vẽ ảnh flash sale nền xám: bài đăng 4:5 và story 9:16. Thiết kế duyệt 26/12/2026.
+ * flash-image — vẽ story flash sale 9:16, nền xám. Thiết kế duyệt 26/12/2026.
  *
  * Ảnh món để NGUYÊN trong khung, không tách nền: đồ trắng hay mẻ viền, đồ thuỷ tinh ám màu cái khay. Đường cắt nền chỉ
  * dùng để biết món nằm từ đâu tới đâu, cho khung xén phần phông trống mà không phạm vào món. Không biết thì không xén.
@@ -74,18 +74,6 @@ function wrap(c, s, max, size, font, lines) {
   if (out.length > lines) out.splice(lines - 1, out.length, out.slice(lines - 1).join(" "));
   return out.map((l) => clip(c, l, max, size, font));
 }
-/**
- * Tên trên bài đăng: hãng (đậm) + tên trên một dòng, chật thì thu chữ tới 26px, vẫn chật thì xuống hai dòng.
- * Trả về từng dòng là các đoạn [chữ, phông] và cỡ chữ.
- */
-function nameLines(c, it, max) {
-  const one = [...(it.brand ? [[`${it.brand} `, "B"]] : []), [it.name, it.brand ? "R" : "B"]];
-  for (let size = 29; size >= 26; size--) if (one.reduce((n, [s, f]) => n + widthOf(c, s, size, f), 0) <= max) return { size, lines: [one] };
-  if (!it.brand) return { size: 29, lines: wrap(c, it.name, max, 29, "B", 2).map((s) => [[s, "B"]]) };
-  return { size: 29, lines: [[[clip(c, it.brand, max, 29, "B"), "B"]], [[clip(c, it.name, max, 29, "R"), "R"]]] };
-}
-const extra = (c, it, max) => (nameLines(c, it, max).lines.length - 1) * 34;
-
 /* ===== Khung ảnh ===== */
 /** Chiều cao cần có để thấy trọn món khi ảnh rộng w */
 const need = (p, w) => Math.min((p.span[1] - p.span[0]) * w * p.ratio + 2 * PAD, w * p.ratio);
@@ -100,19 +88,6 @@ function frame(c, p, x, y, w, h, side = "left") {
   return { w: fw, h: fh };
 }
 
-function label(c, it, x, y, max) {
-  const { size, lines } = nameLines(c, it, max);
-  for (const line of lines) { let at = x; for (const [s, f] of line) at += text(c, s, at, y + 2.5 + ASCENT * 29, size, { font: f }); y += 34; }
-  const base = y + 8 + ASCENT * 58, w = text(c, vnd(it.sale), x, base, 58, { font: "B", color: RED, spacing: -0.02 });
-  was(c, vnd(it.was), x + w + 10, base, 30);
-}
-function big24(c, x, y, size) { text(c, "24h", x, y + (0.8 - 1) * size * 0.5 + ASCENT * size, size, { font: "B", color: RED, spacing: -0.03 }); }
-function deadline(c, x, y, until) {
-  const s = untilText(until);
-  text(c, s[0].toUpperCase() + s.slice(1), x, y + 4.5 + ASCENT * 29, 29, { font: "B" });
-  text(c, "Nhắn tin để mua", x, y + 42.5 + ASCENT * 29, 29);
-}
-
 function start(w, h, scale) {
   const cv = createCanvas(w * scale, h * scale), c = cv.getContext("2d");
   c.scale(scale, scale); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
@@ -120,37 +95,6 @@ function start(w, h, scale) {
   return { cv, c };
 }
 const jpeg = (cv) => cv.encode("jpeg", 93);
-
-/** 1080×1350, xuất 1440×1800 (bề ngang lớn nhất Instagram nhận). items: 1–3 món { brand, name, sale, was, photo } */
-async function renderPost(items, until, scale = 4 / 3) {
-  await loadFonts();
-  const { cv, c } = start(1080, 1350, scale), top = 286, col = 490, x2 = 550;
-  header(c, 48, "flash sale");
-  let list = [...items];
-  if (list.length === 1) {
-    const f = frame(c, list[0].photo, 40, top, 1000, 610);
-    label(c, list[0], 40, top + f.h + 14, 1000);
-  } else {
-    const room = () => 791 - list.slice(1).reduce((n, x) => n + extra(c, x, col), 0); // tổng chiều cao hai ảnh cột phải
-    if (list.length === 3 && need(list[1].photo, col) + need(list[2].photo, col) > room()) {
-      const t = list.reduce((a, b) => (need(b.photo, col) > need(a.photo, col) ? b : a)); // món cao nhất sang khung lớn
-      list = [t, ...list.filter((x) => x !== t)];
-    }
-    const a = frame(c, list[0].photo, 40, top, col, 612 - extra(c, list[0], col));
-    label(c, list[0], 40, top + a.h + 14, col);
-    const n = list.slice(1).map((x) => need(x.photo, col)), sum = n.reduce((p, x) => p + x, 0), RIGHT = room();
-    let y = top;
-    list.slice(1).forEach((it, i) => {
-      const h = list.length === 2 ? 612 - extra(c, it, col) : sum > RIGHT ? (n[i] * RIGHT) / sum : n[i] + (RIGHT - sum) / 2;
-      const f = frame(c, it.photo, x2, y, col, h);
-      label(c, it, x2, y + f.h + 14, col);
-      y += f.h + 134 + extra(c, it, col);
-    });
-  }
-  big24(c, 28, 1052, 236);
-  if (list.length === 3) deadline(c, 40, 1248, until); else deadline(c, x2, 1172, until);
-  return jpeg(cv);
-}
 
 function storyLabel(c, it, x, y, h, max) {
   const L = [...(it.brand ? wrap(c, it.brand, max, 36, "B", 2).map((s) => [s, "B"]) : []), ...wrap(c, it.name, max, 36, it.brand ? "R" : "B", 2).map((s) => [s, it.brand ? "R" : "B"])];
@@ -184,4 +128,4 @@ async function renderStory(items, until, scale = 1) {
   return jpeg(cv);
 }
 
-module.exports = { prepare, renderPost, renderStory, loadFonts, spanOf };
+module.exports = { prepare, renderStory, loadFonts, spanOf };
