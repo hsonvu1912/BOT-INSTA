@@ -87,7 +87,7 @@ async function findCover(drive, skus) {
     const names = [...new Set([sku.normalize("NFC"), sku.normalize("NFD")])].map((n) => `name='${q(n)}'`).join(" or ");
     const folders = await listAll(drive, { q: `mimeType='application/vnd.google-apps.folder' and trashed=false and (${names})`, fields: "nextPageToken, files(id,name)" });
     for (const f of folders) {
-      const photos = (await listAll(drive, { q: `'${f.id}' in parents and trashed=false`, fields: "nextPageToken, files(id,name,md5Checksum)" })).filter((x) => isJpeg(x.name)).sort(naturalSortByName);
+      const photos = (await listAll(drive, { q: `'${f.id}' in parents and trashed=false`, fields: "nextPageToken, files(id,name)" })).filter((x) => isJpeg(x.name)).sort(naturalSortByName);
       if (photos.length) return photos[0];
     }
   }
