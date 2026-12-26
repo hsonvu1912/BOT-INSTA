@@ -93,8 +93,9 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       if (!cover) { dropped.push({ sku: it.sku, title: D.titleOf(it), why: "không có ảnh trên Drive" }); continue; }
       const cut = await posterCut.getCut(cover.id).then((r) => r.body).catch((e) => { log(`không có đường cắt của ${it.sku}, để nguyên ảnh: ${short(e)}`); return null; });
       // Dấu của đúng những gì người duyệt nhìn thấy: chữ, giá, ảnh bìa. Lúc bấm Đăng mà dấu khác thì phải xem lại.
-      const mark = crypto.createHash("sha256").update(JSON.stringify([it.brand, it.name, D.describe(it), it.price, it.was, it.sale, cover.id, cover.md5Checksum || ""])).digest("hex").slice(0, 16);
-      items.push({ ...it, mark, photo: await I().prepare(await retry(() => D.download(drive, cover.id)), cut) });
+      const photo = await retry(() => D.download(drive, cover.id));
+      const mark = crypto.createHash("sha256").update(JSON.stringify([it.brand, it.name, D.describe(it), it.price, it.was, it.sale, crypto.createHash("sha256").update(photo).digest("hex")])).digest("hex").slice(0, 16);
+      items.push({ ...it, mark, photo: await I().prepare(photo, cut) });
     }
     return { items, dropped };
   }
@@ -211,7 +212,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       }
       if (isPaused()) return await say(`Bot đang tạm dừng đăng cho ${shop.name}. Dùng \`/ig_resume\` rồi bấm Đăng lại.`);
       await edit({ components: [] });
-      await post(row, by, { say, edit });
+      await post(row, by, { say, edit, show: (o) => interaction.editReply(o) });
     } catch (e) {
       console.error(`[FLASH] ${id}: ${short(e)}`);
       if (row?.trang_thai === S.WAIT) await edit({ components: buttons(id) });
@@ -219,7 +220,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     } finally { busy.delete(id); }
   }
 
-  async function post(row, by, { say, edit }) {
+  async function post(row, by, { say, edit, show }) {
     const wanted = JSON.parse(row.mon), { items, dropped } = await gather(wanted);
     if (!items.length) {
       await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by, ghi_chu: "hết món" });
@@ -228,8 +229,9 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     const changed = items.filter((x) => !wanted.some((w) => w.mark === x.mark)).map((x) => ({ sku: x.sku, title: D.titleOf(x), why: "giá, thông tin hoặc ảnh vừa đổi" }));
     if (dropped.length || changed.length) { // bài khác với bài đã xem ⇒ phải xem lại
       const out = await render(items, untilFrom(T.now()));
+      // Hiện bản mới TRƯỚC, ghi sổ SAU: Discord hỏng thì sổ vẫn giữ dấu cũ, lần bấm sau vẫn phải xem lại
+      await show({ ...preview(row.id, out, dropped), attachments: [] });
       await book.set(row, { mon: ledger(items) });
-      await edit({ ...preview(row.id, out, dropped), attachments: [] });
       return say(`Chưa đăng, vì có món vừa thay đổi:\n${droppedText([...dropped, ...changed])}\nBài mới ở trên, xem rồi bấm **Đăng** lại.`);
     }
     const until = untilFrom(T.now()), out = await render(items, until);
