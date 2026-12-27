@@ -23,7 +23,7 @@ export const DOI_MAY = 3;
 /** Đời 3 chỉ đổi cách dựng kính có màu, mà kính có màu luôn do người dùng tự tick ⇒ ảnh đời 2 khác thì vẫn dùng được. */
 const conDung = (ui: ChonBai | null | undefined) => ui?.may === DOI_MAY || (ui?.may === 2 && ui.kinh !== true);
 
-/** Mức giữ màu mặc định của kính có màu. */
+/** Mức rõ màu mặc định của kính có màu. */
 export const GIU_MAU = 0.5;
 export const kinhCoMau = (tt: TomTat | undefined) => !!tt && Math.hypot(...tt.sacKinh) >= 0.2;
 
@@ -37,7 +37,7 @@ export interface ChonBai {
   giu: Record<string, boolean>;
   /** nét cọ sửa đường cắt, theo ảnh (xem engine/net.ts) */
   net: Record<string, string>;
-  /** kính có màu: 0 = nhìn xuyên hết ra nền, 1 = giữ y ảnh gốc */
+  /** kính có màu: 0 = nhìn xuyên hết ra nền, 1 = màu kính rõ nhất */
   giuMau: number;
   chung?: Chung;
   /** DOI_MAY lúc làm ảnh */

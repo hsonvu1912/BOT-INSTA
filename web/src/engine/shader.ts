@@ -34,7 +34,7 @@ uniform float uXemGoc;    // 1 = chỉ vẽ ảnh gốc
 uniform float uTrong;     // 1 = đồ thuỷ tinh trong suốt
 uniform float uNet;       // nhấn nét kính: 1 = kính dày rõ nét sẵn, tới 4 = thành mỏng gần như vô hình
 uniform vec3 uKinh;       // màu riêng của kính: lượng hút từng kênh ở chỗ dày (0 = kính không màu)
-uniform float uGiu;       // kính có màu: 0 = nhìn xuyên hết, 1 = giữ y như ảnh gốc
+uniform float uGiu;       // kính có màu: 0 = nhìn xuyên hết, 1 = màu kính rõ nhất
 uniform vec4 uVanK;       // ảnh bề mặt: cao/rộng, xoay 90° (0/1), độ tương phản vân, kiểu chi tiết mịn (0 không, 1 thớ gỗ, 2 vữa)
 uniform float uVanMau;    // 1 = nhuộm vân theo uMau, 0 = giữ nguyên màu ảnh bề mặt
 
@@ -243,20 +243,29 @@ void main(){
     // nền rất tối thì chỗ dày không thể tối hơn nữa; ở studio nó bắt sáng viền ⇒ lật thành nét sáng
     K+=toi*max(0.,.95-clamp(sang(T)*pow(clamp(nd+.018,.3,1.),1.2*net),0.,1.))*.42*uCan;
     K=mix(K,vec3(1.),hl*.95)+.008;
-    // kính CÓ MÀU: mỗi điểm gồm phần sáng từ MẶT BÀN lọt lên (đổi theo nền mới) và phần từ ĐÈN chạy trong khối kính (giữ y ảnh
-    // gốc). Một tấm ảnh không cho biết tỉ lệ gi ở từng điểm ⇒ lấy gần như ĐỀU cả món: mọi nét của ảnh gốc còn nguyên, chỉ sáng
-    // tối đổi theo nền. Đoán gi chênh nhiều giữa chỗ dày và chỗ mỏng thì sáng tối bị ép bằng nhau, kính thành đục và loang lổ.
+    // kính CÓ MÀU: ảnh gốc trên phông trắng là ánh PHÔNG lọt qua (chỗ mỏng sáng, gờ dày sậm). Trên nền đậm thì ngược lại: chỗ mỏng
+    // nhìn xuyên thấy nền nên tối, gờ dày gom ánh ĐÈN chạy trong khối kính nên sáng và rực màu, lấp lánh trắng nổi hẳn lên.
     if(coMau>0.){
-      vec3 t=min(F/pc,vec3(1.15));
-      float dam=clamp((1.-min(t.r,min(t.g,t.b))/max(max(t.r,max(t.g,t.b)),.05))/(1.15*(1.-exp(-max(uKinh.r,max(uKinh.g,uKinh.b))))),0.,1.);
-      float gi=uGiu<.5?mix(.04,.28,uGiu*2.):mix(.28,1.,uGiu*2.-1.), giu=smoothstep(.28,1.,gi);
-      gi*=mix(mix(.6,1.2,dam),1.,giu);
-      gi=max(gi,hl*.9);                                      // chỗ sáng hơn cả phông chắc chắn là đèn
-      // sát mép đường cắt còn dính vài điểm phông trắng cũ: để nền lọt hết qua, kẻo thành viền sáng quanh món đồ
-      gi*=smoothstep(.55,.98,textureLod(uAnh,kUv,uBac*.45).a);
-      // nền tối thì ánh sáng ít đi, màu kính dồn đậm hơn, chỗ mỏng cũng ngả màu kính; nền sáng trả về đúng màu ảnh gốc
-      float ro=1.-max(smoothstep(.15,.6,ln),giu);
-      K=mix(K,pow(max(t,vec3(0.)),vec3(1.+.3*ro))*mix(nk,.8*exp(-.14*ro*uKinh),gi),coMau);
+      vec3 t=min(F/pc,vec3(1.15)); float mx=max(t.r,max(t.g,t.b)), ruc=1.-min(t.r,min(t.g,t.b))/max(mx,.05);
+      float dam=ruc/(1.-exp(-max(uKinh.r,max(uKinh.g,uKinh.b))));      // 0 = kính mỏng gần như không màu, 1 = dày cỡ thân món đồ
+      float giu=smoothstep(.5,1.,uGiu), mep2=smoothstep(.55,.98,textureLod(uAnh,kUv,uBac*.45).a);
+      // nền sáng: gần như ảnh gốc, chỉ đổi tông theo nền
+      float gi=(uGiu<.5?mix(.04,.28,uGiu*2.):mix(.28,1.,uGiu*2.-1.))*mix(mix(.6,1.2,clamp(dam/1.15,0.,1.)),1.,giu);
+      gi=max(gi,hl*.9)*mep2;                                 // sát mép còn dính phông trắng cũ, kẻo thành viền sáng
+      vec3 Ks=t*mix(nk,vec3(.8),gi);
+      // nền đậm: đảo sáng tối như trên. Nét so với vùng quanh nó giữ cho mặt kính bóng, không thành mảng đục
+      float ro=1.-smoothstep(.15,.6,ln);
+      if(ro>0.){
+        float L=sang(t), tb=0.; vec2 r=vec2(.0085,.0085/uTi)*vec2(uCua.z,uCua.w);
+        for(int k=0;k<8;k++){ float f=float(k)*.7854; tb+=sang(textureLod(uAnh,kUv+r*vec2(cos(f),sin(f)),uBac).rgb); }
+        tb=max((tb+2.*sang(textureLod(uAnh,kUv,uBac).rgb))/(10.*lp),.04);
+        float ct=L/tb, g2=.01+mix(.6,1.9,uGiu)*pow(clamp((dam-.33)/1.28,0.,1.),2.2);
+        vec3 gom=1.5*pow(t/max(mx,.05),vec3(1.05))*pow(min(mx,1.2),.8)*pow(clamp(ct,.25,2.2),1.2)*mix(.6,1.,mep2);
+        float lap=clamp(ct-1.1,0.,1.)*clamp(L-.25,0.,1.)*clamp(1.15-1.1*ruc,0.,1.)*mep2;
+        vec3 Kd=t*nk*(1.-min(g2,1.))*sqrt(clamp(ct,.4,1.6))+gom*g2+1.45*lap*exp(-.13*uKinh)+mix(0.,.06,uGiu)*L*L*exp(-.8*uKinh);
+        Ks=mix(Ks,mix(Kd,vec3(.95),hl*.9*mep2),ro);
+      }
+      K=mix(K,Ks,coMau);
     }
     D=mix(D,K,trong);
   }

@@ -134,6 +134,10 @@ summary { cursor: pointer; font-size: 14px; color: var(--muc2); }
 .dai .bia { border-radius: 8px; }
 .dai .dang .bia { box-shadow: 0 0 0 2px var(--mat), 0 0 0 4px var(--muc); }
 .dai .loai { top: 6px; right: 6px; }
+.tai .bia { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px; border: 1.5px dashed var(--muc2); background: none; font-size: 13px; line-height: 1.25; text-align: center; cursor: pointer; }
+.tai svg { width: 20px; height: 20px; }
+.tai input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.tai .bia:focus-within { outline: 2px solid var(--muc); outline-offset: 2px; }
 .labia, .datbia { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; width: 100%; padding: 0; border: 0; background: none; font-size: 13px; }
 .labia { font-weight: 600; }
 .datbia { color: var(--muc2); }

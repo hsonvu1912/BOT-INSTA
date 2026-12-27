@@ -7,7 +7,7 @@ import type { LoiNhac } from './engine/phantich';
 import { Hinh } from './Hinh';
 import { Icon } from './Icon';
 import { xuatAnh, type Kho } from './kho';
-import { LayMau } from './LayMau';
+import { LayMau, moTep, tepDangCo } from './LayMau';
 import { SuaCat } from './SuaCat';
 import { kieuCuaAnh, maCoSan, type Tinh } from './tinh';
 
@@ -58,6 +58,7 @@ export function XemTo(p: {
   const datNet = (s: string) => p.onSua({ net: { ...b.net, [id]: s } });
   const suaDuoc = !!tt && trongDien && b.giu[id] !== true;
   const ban = sua || !!hut; // khung ảnh đang dùng vào việc khác, tắt lướt và phóng
+  const tep = tepDangCo();
   const huyHut = () => (p.onSua({ nen: hut!.cu }), setHut(null));
   const di = (buoc: 1 | -1) => (b.media[i + buoc] ? p.onAnh(b.media[i + buoc].id) : p.onBai(buoc));
 
@@ -105,7 +106,7 @@ export function XemTo(p: {
         }}
       >
         {hut ? (
-          <LayMau key={hut.nguon} slide={b.media.find((m) => m.id === hut.nguon)!} onMau={(nen) => p.onSua({ nen })} />
+          <LayMau key={hut.nguon} nguon={b.media.find((m) => m.id === hut.nguon) ?? tep!} onMau={(nen) => p.onSua({ nen })} />
         ) : sua && tt && t?.kieu ? (
           <SuaCat
             hinh={<Hinh slide={s} kieu={t.kieu} tt={tt} rong={1100} gap />}
@@ -171,8 +172,31 @@ export function XemTo(p: {
           <div className="ketqua">
             <Hinh slide={b.media[0]} kieu={kieuCuaAnh(b, t, kho, b.media[0].id)} tt={kho.tt.get(b.media[0].id)} cho={!!t?.id && !kho.tt.has(t.id) && !kho.loi.has(t.id)} rong={480} gap maNen={maCoSan(b, t, b.media[0].id)} />
           </div>
-          {b.media.length > 1 && (
-            <div className="dai" role="list">
+          <div className="dai" role="list">
+              <div role="listitem" className="tai">
+                <label className="bia">
+                  <Icon ten="tai" />
+                  Tải ảnh lên
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) setHut({ ...hut, nguon: moTep(f).url });
+                    }}
+                  />
+                </label>
+              </div>
+              {tep && (
+                <div role="listitem" className={tep.url === hut.nguon ? 'dang' : ''}>
+                  <button className="bia" onClick={() => setHut({ ...hut, nguon: tep.url })} aria-label={`Lấy màu từ ảnh tải lên ${tep.ten}`} aria-current={tep.url === hut.nguon}>
+                    <span className="hinh">
+                      <img src={tep.url} alt="" draggable={false} />
+                    </span>
+                  </button>
+                </div>
+              )}
               {b.media.map((m) => (
                 <div key={m.id} role="listitem" className={m.id === hut.nguon ? 'dang' : ''}>
                   <button className="bia" onClick={() => setHut({ ...hut, nguon: m.id })} aria-label={`Lấy màu từ ${m.name}`} aria-current={m.id === hut.nguon}>
@@ -181,8 +205,7 @@ export function XemTo(p: {
                   </button>
                 </div>
               ))}
-            </div>
-          )}
+          </div>
           <div className="hainut">
             <button className="nut phu" onClick={huyHut}>
               Huỷ
@@ -304,7 +327,7 @@ export function XemTo(p: {
                 <label className="truot">
                   Trong hơn
                   <input type="range" aria-label="Độ trong của kính" min={0} max={1} step={0.05} value={b.giuMau} onChange={(e) => p.onSua({ giuMau: +e.target.value })} />
-                  Giữ màu
+                  Rõ màu hơn
                 </label>
               )}
               {b.media[0].video ? (

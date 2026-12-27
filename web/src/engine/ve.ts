@@ -27,7 +27,7 @@ export interface KieuVe {
   canSang: number;
   /** món đồ có phần thuỷ tinh trong: nhìn xuyên ra nền mới (chỗ đục như chân kim loại vẫn giữ nguyên) */
   thuyTinh: boolean;
-  /** kính có màu: 0 = nhìn xuyên hết ra nền, 1 = giữ y màu trong ảnh gốc */
+  /** kính có màu: 0 = nhìn xuyên hết ra nền, 1 = màu kính rõ nhất */
   giuMau: number;
   /** hạt giống vân */
   hat: number;
