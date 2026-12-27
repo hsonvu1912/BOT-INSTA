@@ -266,8 +266,23 @@ void main(){
         float ct=L/tb, g2=.002+mix(.6,1.9,uGiu)*pow(clamp((dam-.33)/1.28,0.,1.),2.2);
         vec3 gom=1.5*pow(t/max(mx,.05),vec3(1.05))*pow(min(mx,1.2),.8)*pow(clamp(ct,.25,2.2),1.2)*mix(.6,1.,mep2);
         float lap=clamp(ct-1.1,0.,1.)*clamp(L-.25,0.,1.)*clamp(1.15-1.1*ruc,0.,1.)*mep2;
-        vec3 Kd=t*nb*(1.-min(g2,1.))*sqrt(clamp(ct,.4,1.))+gom*g2+.8*lap*exp(-1.4*uKinh)+.03*uGiu*uGiu*L*L*exp(-.8*uKinh);
-        Ks=mix(Ks,mix(Kd,vec3(.95),.95*pow(hl,1.5)*mep2),ro);
+        // nét mảnh (gân, viền, vân khắc) thì giữ: so với vòng rất hẹp quanh nó, nên mảng phông loang rộng không lọt vào.
+        // Gân thật sáng hơn CẢ HAI bên; chỉ hơn một bên là rìa của mảng phông, giữ nhẹ thôi kẻo thành nét bút viền quanh
+        float song=0., hep=0., rong=9.;
+        for(int k=0;k<4;k++){
+          float f=float(k)*.7854; vec2 q=r*.36*vec2(cos(f),sin(f));
+          float a1=sang(textureLod(uAnh,kUv+q,uBac*.5).rgb)/lp, a2=sang(textureLod(uAnh,kUv-q,uBac*.5).rgb)/lp;
+          song=max(song,L/max(max(a1,a2),.06)-1.); hep+=a1+a2;
+          rong=min(rong,max(sang(textureLod(uAnh,kUv+q*6.,uBac*.8).rgb),sang(textureLod(uAnh,kUv-q*6.,uBac*.8).rgb)));
+        }
+        float ria=L/max(hep/8.,.06)-1.02;
+        float net2=(.9*pow(clamp((song-.045)*2.2,0.,1.),1.2)+.25*pow(clamp(ria*1.7,0.,1.),1.5))*smoothstep(.2,.8,L)*mep2*(1.-khe);
+        vec3 nets=net2*mix(exp(-.3*uKinh),t/max(mx,.05),smoothstep(.12,.5,ruc));
+        // đèn: sáng hơn phông VÀ hơn cả hai bên ở khoảng cách xa hơn; cả vùng cùng sáng thì chỉ là phông chỗ đó sáng
+        float sm=sang(textureLod(uAnh,kUv,uBac*.3+1.).rgb)/lp;
+        float den=.7*smoothstep(.98,1.14,sm)*smoothstep(1.02,1.09,sm*lp/max(rong,.02))*mep2;
+        vec3 Kd=nets+t*nb*(1.-min(g2,1.))*sqrt(clamp(ct,.4,1.))+gom*g2+.8*lap*exp(-1.4*uKinh)+.03*uGiu*uGiu*L*L*exp(-.8*uKinh);
+        Ks=mix(Ks,mix(Kd,vec3(.95),max(.95*pow(hl,1.2)*mep2,den)),ro);
       }
       K=mix(K,Ks,coMau);
     }
