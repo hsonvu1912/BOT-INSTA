@@ -27,6 +27,9 @@ const HEAD = ["Ngày", "", "Tình trạng", "", "Mô tả", "THƯƠNG HIỆU", "
 const kho = (sku, stock, brand, name, price, extra = {}) => { const r = Array(25).fill(""); r[24] = extra.sale || ""; r[2] = stock; r[5] = brand; r[6] = name; r[7] = extra.size || "d267mm"; r[8] = "Đĩa"; r[9] = extra.cond || "Như ảnh"; r[10] = "Gốm"; r[11] = sku; r[23] = price; return r; };
 const TEXT = "**Virgil Abloh x Prospect Life Itself 2021**\n~~1.000.000đ~~ → **650.000đ** (giảm 35%)\nNằm kho 260 ngày · VIĐĨ09042601\n\n**Ikea Fryebo - 2014**\n~~800.000đ~~ → **520.000đ** (giảm 35%)\nNằm kho 226 ngày · IKĐÈ14052602\n\n**Áo thun** (Burger)\n~~900.000đ~~ → **500.000đ** (giảm 44%)\nNằm kho 200 ngày · BG1";
 
+/** Bot không được nhắc ai sửa giá trong kho (user chốt 27/12) */
+const khongNhacGia = (w) => { for (const m of w.sent) assert.ok(!/cột Y|giá sale|trên kho|trong kho/.test(m.content), m.content); };
+
 function world() {
   ig.calls.length = 0; ig.fail = {}; ig.wait = null;
   const w = { stock: [kho("VIĐĨ09042601", "Còn hàng", "Virgil Abloh x Prospect", "Life Itself 2021", "1.000.000"), kho("IKĐÈ14052602", "Còn hàng", "Ikea", "Fryebo 2014", "800.000")], tab: null, sent: [], noPhoto: new Set() };
@@ -93,7 +96,7 @@ test("duyệt xong chưa đăng ngay, đúng 18:30 mới đăng: chỉ story, m�
   w.at("18:29"); await w.f.sweep(); assert.deepEqual(ig.calls, []);
   w.at("18:30"); await w.f.sweep();
   assert.deepEqual(ig.calls.map((c) => c[1]), ["STORIES", "c-STORIES"]); assert.ok(!ig.calls[0][2].caption); assert.equal(w.state(), S.POSTED); assert.equal(w.tab[1][9], "story m1");
-  assert.ok(w.last().content.includes("đã lên Instagram, đến 18:30 ngày 29/12") && w.last().content.includes("VIĐĨ09042601: 650.000đ")); assert.deepEqual(w.sent[0].components, []); assert.ok(w.sent[0].content.includes("story đã đăng"));
+  assert.ok(w.last().content.includes("đã lên Instagram, đến 18:30 ngày 29/12")); khongNhacGia(w); assert.deepEqual(w.sent[0].components, []); assert.ok(w.sent[0].content.includes("story đã đăng"));
   w.at("18:31"); await w.f.sweep(); await w.make().sweep(); assert.equal(posted().length, 1); assert.ok((await w.press("duyet", "a1")).includes("ĐÃ ĐĂNG")); assert.equal(posted().length, 1);
 });
 test("chưa ai duyệt: nhắc một lần trước một tiếng, tới giờ thì khép lại, không đăng", async () => {
@@ -126,7 +129,7 @@ test("không hiện được bản mới thì sổ giữ dấu cũ: lần sau v�
 test("duyệt rồi mà tới giờ có món đã bán hoặc đổi giá: bỏ món đó, đăng món còn lại, có báo", async () => {
   for (const [doi, why] of [[(w) => (w.stock[1][2] = "Hết hàng"), "đã hết hàng"], [(w) => (w.stock[1][23] = "700.000"), "vừa đổi"]]) {
     const w = world(); await w.ready(); doi(w); await w.f.sweep(); assert.equal(posted().length, 1); assert.equal(w.state(), S.POSTED);
-    const [tren, duoi] = w.last().content.split("Cần làm trên kho"); assert.ok(tren.includes(why) && tren.includes("Ikea")); assert.ok(duoi.includes("VIĐĨ09042601") && !duoi.includes("IKĐÈ14052602")); assert.equal(w.last().files.length, 1);
+    const tin = w.last().content; assert.ok(tin.includes(why) && tin.includes("Ikea") && !tin.includes("Virgil")); khongNhacGia(w); assert.equal(w.last().files.length, 1);
     assert.equal(JSON.parse(w.tab[1][3]).length, 1);
   }
   const v = world(); await v.ready(); v.stock.forEach((r) => (r[2] = "Hết hàng")); await v.f.sweep(); assert.equal(v.state(), S.SKIPPED); assert.deepEqual(posted(), []); assert.ok(v.last().content.includes("không đăng"));
@@ -137,15 +140,15 @@ test("nhân viên điền sẵn giá flash vào kho trước giờ đăng: vẫn
 });
 test("bấm từ kênh khác thì từ chối", async () => { const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.from = "kenh-khac"; for (const a of ["duyet", "bo"]) assert.ok((await w.press(a, "a1")).includes("Chỉ duyệt được")); assert.equal(w.state(), S.WAIT); });
 test("mọi tin bot gửi đều không gọi tên ai; mã món có chữ lạ bị bỏ", async () => {
-  const w = world(); w.stock[0][6] = "@everyone"; await w.f.receive({ id: "a1", text: TEXT }); w.at("17:40"); await w.f.sweep(); await w.press("duyet", "a1"); w.at("18:30"); w.stock[0][2] = "Hết hàng"; await w.f.sweep(); w.at("18:30", 29); await w.f.sweep(); assert.equal(w.sent.length, 4);
+  const w = world(); w.stock[0][6] = "@everyone"; await w.f.receive({ id: "a1", text: TEXT }); w.at("17:40"); await w.f.sweep(); await w.press("duyet", "a1"); w.at("18:30"); w.stock[0][2] = "Hết hàng"; await w.f.sweep(); assert.equal(w.sent.length, 3);
   const v = world(); v.stock.forEach((r) => (r[2] = "Hết hàng")); await v.f.receive({ id: "a1", text: TEXT });
   for (const m of [...w.sent, ...v.sent]) assert.deepEqual(m.allowedMentions, { parse: [] });
   assert.deepEqual(D.parseProposal("**X**\n~~900.000đ~~ → **500.000đ** (giảm)\nNằm kho · <@123>"), []);
   assert.equal(D.parseProposal("**X**\n~~900.000đ~~ → **500.000đ** (giảm)\nNằm kho · L'KH26032600")[0].sku, "L'KH26032600");
 });
-test("cùng mẫu còn cái khác thì vẫn đăng, ghi mã của cái còn", async () => {
+test("cùng mẫu còn cái khác thì vẫn đăng", async () => {
   const w = world(); w.stock.push(kho("VIĐĨ09042602", "Còn hàng", "Virgil Abloh x Prospect", "Life Itself 2021", "1.000.000")); await w.ready(); w.stock[0][2] = "Hết hàng"; await w.f.sweep();
-  assert.ok(w.last().content.includes("VIĐĨ09042602: 650.000đ") && !w.last().content.includes("VIĐĨ09042601"));
+  assert.equal(posted().length, 1); assert.equal(JSON.parse(w.tab[1][3]).length, 2); assert.ok(!w.last().content.includes("Không đưa vào story"));
 });
 test("Instagram từ chối lúc 18:30: thử lại cách 5 phút, được thì thôi", async () => {
   const w = world(); await w.ready(); ig.fail["tao-STORIES"] = igErr(400, 9004); await w.f.sweep(); assert.equal(w.state(), S.APPROVED); assert.deepEqual(posted(), []); const n = ig.calls.length;
@@ -178,20 +181,20 @@ test("mỗi đợt một story: đề xuất mới cho đợt đã duyệt thì 
   await w.press("duyet", "a2"); await w.f.receive({ id: "a3", text: TEXT }); assert.equal(w.tab.length, 3); w.at("18:30"); await w.f.sweep(); assert.equal(posted().length, 1);
   w.at("11:12", 30); await w.f.receive({ id: "a4", text: TEXT }); assert.equal(w.state(3), S.WAIT); assert.ok(w.last().content.includes("18:30 thứ 4, 30/12"));
 });
-test("hết 24 giờ: nhắc trả giá đúng một lần, kể cả sau khi bot khởi động lại", async () => {
+test("hết 24 giờ: chỉ khép sổ, không nhắn gì", async () => {
   const w = world(); await w.ready(); await w.f.sweep(); const n = w.sent.length; w.at("18:20", 29); await w.f.sweep(); assert.equal(w.sent.length, n);
-  w.at("18:31", 29); const g = w.make(); await g.sweep(); await g.sweep(); assert.equal(w.sent.length, n + 1); assert.ok(w.last().content.includes("đã hết 24 giờ") && w.last().content.includes("IKĐÈ14052602")); assert.equal(w.state(), S.ENDED);
+  w.at("18:31", 29); const g = w.make(); await g.sweep(); await g.sweep(); assert.equal(w.sent.length, n); assert.equal(w.state(), S.ENDED);
 });
-test("đợt 26/12 đăng kiểu cũ vẫn được nhắc trả giá", async () => {
+test("đợt 26/12 đăng kiểu cũ: khép sổ, không nhắn gì", async () => {
   const w = world(); await w.f.receive({ id: "a0", text: TEXT }); Object.assign(w.tab[1], { 2: S.POSTED, 6: "2026-12-27T13:30:00.000+07:00", 7: "https://www.instagram.com/p/x/" }); w.now = DateTime.fromISO("2026-12-27T13:35", { zone: "Asia/Ho_Chi_Minh" });
-  await w.f.sweep(); assert.equal(w.state(), S.ENDED); assert.ok(w.last().content.includes("đã hết 24 giờ"));
+  const n = w.sent.length; await w.f.sweep(); assert.equal(w.state(), S.ENDED); assert.equal(w.sent.length, n);
 });
 test("bot tắt giữa lúc đăng: bật lại thì báo người, không đăng lại", async () => {
   const w = world(); await w.ready(); w.tab[1][2] = S.POSTING; await w.make().sweep(); assert.equal(w.state(), S.UNSURE); assert.deepEqual(posted(), []); assert.ok(w.last().content.includes("không rõ"));
 });
-test("đăng thử: sổ riêng, không nhắc sửa kho", async () => {
+test("đăng thử: sổ riêng", async () => {
   const w = world(); await w.f.receive({ id: "a0", text: TEXT }); assert.equal(w.tabName, "FLASH_SALE");
-  const v = world(); v.test = true; v.f = v.make(); await v.ready(); assert.equal(v.tabName, "FLASH_SALE_TEST"); await v.f.sweep(); assert.equal(posted().length, 1); assert.ok(v.last().content.includes("bản đăng thử") && !v.last().content.includes("cột Y"));
+  const v = world(); v.test = true; v.f = v.make(); await v.ready(); assert.equal(v.tabName, "FLASH_SALE_TEST"); await v.f.sweep(); assert.equal(posted().length, 1); assert.ok(v.last().content.includes("bản đăng thử"));
   const n = v.sent.length; v.at("18:31", 29); await v.f.sweep(); assert.equal(v.sent.length, n); assert.equal(v.state(), S.ENDED);
 });
 test("không món nào có ảnh: báo lý do, không có nút", async () => { const w = world(); w.noPhoto = { has: () => true }; await w.f.receive({ id: "a1", text: TEXT }); assert.ok(w.sent[0].content.includes("không có ảnh trên Drive")); assert.ok(!w.sent[0].components); });
