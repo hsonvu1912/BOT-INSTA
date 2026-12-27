@@ -5,7 +5,7 @@ a
 `/ig_folder_schedule` gửi vào Discord một link `…/sap-xep/?batch=…&k=…`. Trang này do chính bot phục vụ:
 
 - Lưới 3 cột đúng khung cắt của trang cá nhân Instagram, hiện đúng **ảnh bìa** (video thì lấy khung hình đầu). Kéo để đổi thứ tự, × để bỏ bài.
-- Bấm vào bài: xem lớn, chọn ảnh / video khác làm bìa, soi đường cắt, đánh dấu đồ thuỷ tinh, đặt màu nền riêng.
+- Bấm vào bài: xem lớn, chọn ảnh / video khác làm bìa, soi đường cắt, đánh dấu đồ thuỷ tinh, đặt màu nền riêng, lấy màu nền từ một ảnh khác của bài.
 - Màu nền: nền gốc, cùng màu, hoặc so le 2 đến 4 màu. **Chỉ ảnh bìa được đổi nền**, các ảnh sau giữ nguyên. Bóng đổ thật của ảnh được giữ lại.
 - Bài chỉ được đăng sau khi bấm **Lên lịch**. Sửa lại được cho tới 2 phút trước giờ đăng.
 

@@ -23,6 +23,10 @@ export const DOI_MAY = 3;
 /** Đời 3 chỉ đổi cách dựng kính có màu, mà kính có màu luôn do người dùng tự tick ⇒ ảnh đời 2 khác thì vẫn dùng được. */
 const conDung = (ui: ChonBai | null | undefined) => ui?.may === DOI_MAY || (ui?.may === 2 && ui.kinh !== true);
 
+/** Mức giữ màu mặc định của kính có màu. */
+export const GIU_MAU = 0.5;
+export const kinhCoMau = (tt: TomTat | undefined) => !!tt && Math.hypot(...tt.sacKinh) >= 0.2;
+
 /** Phần người dùng chọn cho một bài, cất cùng lịch đăng để mở lại còn nguyên. */
 export interface ChonBai {
   /** null = theo mẫu chung */
@@ -33,6 +37,8 @@ export interface ChonBai {
   giu: Record<string, boolean>;
   /** nét cọ sửa đường cắt, theo ảnh (xem engine/net.ts) */
   net: Record<string, string>;
+  /** kính có màu: 0 = nhìn xuyên hết ra nền, 1 = giữ y ảnh gốc */
+  giuMau: number;
   chung?: Chung;
   /** DOI_MAY lúc làm ảnh */
   may?: number;
@@ -46,7 +52,7 @@ export interface Bai extends Omit<BaiMay, 'ui' | 'skipped' | 'locked'>, Omit<Cho
 export type LuuBai = { key: string; locked?: true; skip?: boolean; order?: string[]; renders?: Record<string, string>; ui?: ChonBai };
 
 export function tuMayChu(d: DotMay): { bai: Bai[]; chung: Chung } {
-  const bai = d.posts.map(({ ui, skipped, locked, ...b }): Bai => ({ ...b, daLam: '', khoa: locked, bo: skipped, nen: ui?.nen ?? null, kinh: ui?.kinh ?? null, giu: ui?.giu ?? {}, net: ui?.net ?? {} }));
+  const bai = d.posts.map(({ ui, skipped, locked, ...b }): Bai => ({ ...b, daLam: '', khoa: locked, bo: skipped, nen: ui?.nen ?? null, kinh: ui?.kinh ?? null, giu: ui?.giu ?? {}, net: ui?.net ?? {}, giuMau: ui?.giuMau ?? GIU_MAU }));
   const mayMoi = new Set(d.posts.flatMap((p) => (conDung(p.ui) ? [p.key] : [])));
   const co = d.posts.find((p) => !p.skipped && p.ui?.chung)?.ui?.chung;
   const chung = { ...CHUNG_DAU, ...co };
@@ -57,7 +63,7 @@ export function tuMayChu(d: DotMay): { bai: Bai[]; chung: Chung } {
 }
 
 /** Mọi thứ quyết định ảnh bìa đổi nền trông ra sao. */
-export const khoaNen = (b: Bai, mau: Mau, c: Chung) => JSON.stringify([mau, c.canh, c.bong, b.media[0]?.id, b.kinh, b.giu[b.media[0]?.id], b.net[b.media[0]?.id]]);
+export const khoaNen = (b: Bai, mau: Mau, c: Chung) => JSON.stringify([mau, c.canh, c.bong, b.media[0]?.id, b.kinh, b.giu[b.media[0]?.id], b.net[b.media[0]?.id], b.giuMau]);
 
 /** Bài đã lên lịch với ảnh làm bằng máy vẽ đời cũ: bấm Cập nhật lịch là có ảnh mới. */
 export const anhDoiCu = (b: Bai) => !b.khoa && !b.bo && !b.lost && !b.daLam && Object.keys(b.renders).length > 0;
@@ -101,13 +107,13 @@ const pha = (hex: string) => {
   return veHex([c[0] * 0.45 + 0.473, c[1] * 0.45 + 0.4565, c[2] * 0.45 + 0.429]);
 };
 
-export function kieuVe(c: ChatLieu, chung: Pick<Chung, 'canh' | 'bong'>, sku: string, thuyTinh: boolean): KieuVe {
+export function kieuVe(c: ChatLieu, chung: Pick<Chung, 'canh' | 'bong'>, sku: string, thuyTinh: boolean, giuMau = GIU_MAU): KieuVe {
   let hat = 0;
   for (const k of sku) hat = (hat * 33 + k.charCodeAt(0)) % 997;
   return {
     loai: c.loai, mau: c.mau, mau2: c.mau2 ?? c.mau, mau3: c.mau3 ?? c.mau, van: c.van,
     tuong: chung.canh === 'ban' ? (c.tuong ?? pha(c.mau)) : null,
-    goc: 33, coVan: 1, bong: chung.bong, canTrang: 0.6, canSang: 1, thuyTinh,
+    goc: 33, coVan: 1, bong: chung.bong, canTrang: 0.6, canSang: 1, thuyTinh, giuMau: thuyTinh ? giuMau : GIU_MAU,
     // mỗi món một khúc vân khác nhau
     hat: hat / 997,
   };

@@ -21,7 +21,7 @@ const dauVet = (d: DotMay) => {
   for (const c of JSON.stringify(d.posts.map((p) => [p.key, p.time, p.status, p.media.map((m) => m.id), p.ui]))) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
   return h;
 };
-interface Nhap { dau: number; bai: Pick<Bai, 'key' | 'bo' | 'nen' | 'kinh' | 'giu' | 'net' | 'media'>[]; chung: Chung; xem: string[] }
+interface Nhap { dau: number; bai: Pick<Bai, 'key' | 'bo' | 'nen' | 'kinh' | 'giu' | 'net' | 'giuMau' | 'media'>[]; chung: Chung; xem: string[] }
 function docNhap(dau: number): Nhap | null {
   try {
     const n = JSON.parse(localStorage.getItem(KHOA_NHAP) ?? 'null') as Nhap | null;
@@ -70,7 +70,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!dot) return;
-    const n: Nhap = { dau: dau.current, bai: bai.filter((b) => !b.khoa).map(({ key, bo, nen, kinh, giu, net, media }) => ({ key, bo, nen, kinh, giu, net, media })), chung, xem: [...daXem] };
+    const n: Nhap = { dau: dau.current, bai: bai.filter((b) => !b.khoa).map(({ key, bo, nen, kinh, giu, net, giuMau, media }) => ({ key, bo, nen, kinh, giu, net, giuMau, media })), chung, xem: [...daXem] };
     try {
       localStorage.setItem(KHOA_NHAP, JSON.stringify(n));
     } catch {
