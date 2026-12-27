@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import { catLoi, coXuat, giuGoc, TRON, type Bai } from './bai';
+import { catLoi, coXuat, giuGoc, kinhCoMau, TRON, type Bai, type Mau } from './bai';
 import { BangMau, Chon, tenMau } from './BangMau';
 import { luiNet } from './engine/net';
 import type { LoiNhac } from './engine/phantich';
 import { Hinh } from './Hinh';
 import { Icon } from './Icon';
 import { xuatAnh, type Kho } from './kho';
+import { LayMau, moTep, tepDangCo } from './LayMau';
 import { SuaCat } from './SuaCat';
 import { kieuCuaAnh, maCoSan, type Tinh } from './tinh';
 
@@ -39,12 +40,13 @@ export function XemTo(p: {
   const [that, setThat] = useState('');
   const [sua, setSua] = useState(false); // đang sửa đường cắt
   const [them, setThem] = useState(false);
+  const [hut, setHut] = useState<{ nguon: string; cu: Mau | null } | null>(null); // đang lấy màu từ ảnh nào, màu trước đó để huỷ
   const [co, setCo] = useState(0.045);
   const [ti, setTi] = useState<Record<string, number>>({}); // tỉ lệ thật của ảnh, biết ngay khi ảnh tải xong
   const cuon = useRef<HTMLDivElement>(null);
   const cham = useRef<number | null>(null);
   useEffect(() => ref.current!.showModal(), []);
-  useEffect(() => (setGoc(false), setSoi(null), setSua(false)), [id]);
+  useEffect(() => (setGoc(false), setSoi(null), setSua(false), setHut(null)), [id]);
 
   const i = b.media.findIndex((m) => m.id === id);
   const s = b.media[i];
@@ -55,6 +57,9 @@ export function XemTo(p: {
   const net = b.net[id] ?? '';
   const datNet = (s: string) => p.onSua({ net: { ...b.net, [id]: s } });
   const suaDuoc = !!tt && trongDien && b.giu[id] !== true;
+  const ban = sua || !!hut; // khung ảnh đang dùng vào việc khác, tắt lướt và phóng
+  const tep = tepDangCo();
+  const huyHut = () => (p.onSua({ nen: hut!.cu }), setHut(null));
   const di = (buoc: 1 | -1) => (b.media[i + buoc] ? p.onAnh(b.media[i + buoc].id) : p.onBai(buoc));
 
   // Phóng to thì xem đúng file sẽ đăng, không phải bản vẽ nhanh
@@ -82,11 +87,11 @@ export function XemTo(p: {
       className="xem"
       aria-label={`${b.sku}, ${p.viTri}`}
       onClose={p.onDong}
-      onClick={(e) => e.target === ref.current && !sua && ref.current!.close()}
-      onCancel={(e) => sua && (e.preventDefault(), setSua(false))}
+      onClick={(e) => e.target === ref.current && !ban && ref.current!.close()}
+      onCancel={(e) => ban && (e.preventDefault(), hut ? huyHut() : setSua(false))}
       onKeyDown={(e) => {
         if (sua && (e.ctrlKey || e.metaKey) && e.key === 'z') return e.preventDefault(), datNet(luiNet(net));
-        if (sua || (e.target as HTMLElement).tagName === 'INPUT') return;
+        if (ban || (e.target as HTMLElement).tagName === 'INPUT') return;
         if (e.key === 'ArrowRight') di(1);
         if (e.key === 'ArrowLeft') di(-1);
       }}
@@ -94,13 +99,15 @@ export function XemTo(p: {
       <div
         className="to"
         style={{ '--ti': tt ? tt.rongGoc / tt.caoGoc : (ti[id] ?? 0.8), '--dpr': devicePixelRatio } as React.CSSProperties}
-        onTouchStart={(e) => (cham.current = soi || sua || e.touches.length > 1 ? null : e.touches[0].clientX)}
+        onTouchStart={(e) => (cham.current = soi || ban || e.touches.length > 1 ? null : e.touches[0].clientX)}
         onTouchEnd={(e) => {
           const d = cham.current === null ? 0 : e.changedTouches[0].clientX - cham.current;
           if (Math.abs(d) > 60) di(d < 0 ? 1 : -1);
         }}
       >
-        {sua && tt && t?.kieu ? (
+        {hut ? (
+          <LayMau key={hut.nguon} nguon={b.media.find((m) => m.id === hut.nguon) ?? tep!} onMau={(nen) => p.onSua({ nen })} />
+        ) : sua && tt && t?.kieu ? (
           <SuaCat
             hinh={<Hinh slide={s} kieu={t.kieu} tt={tt} rong={1100} gap />}
             goc={api.anhGoc(id)}
@@ -136,13 +143,13 @@ export function XemTo(p: {
             </div>
           </div>
         )}
-        {!sua && <button className="mui trai" onClick={() => di(-1)} aria-label="Ảnh trước">
+        {!ban && <button className="mui trai" onClick={() => di(-1)} aria-label="Ảnh trước">
           <Icon ten="trai" />
         </button>}
-        {!sua && <button className="mui phai" onClick={() => di(1)} aria-label="Ảnh sau">
+        {!ban && <button className="mui phai" onClick={() => di(1)} aria-label="Ảnh sau">
           <Icon ten="phai" />
         </button>}
-        {!sua && suaDuoc && (
+        {!ban && suaDuoc && (
           <div className="duoi">
             {!giuGoc(b, id, tt) && (
               <button aria-pressed={goc} onClick={() => setGoc(!goc)}>
@@ -156,7 +163,59 @@ export function XemTo(p: {
         )}
       </div>
 
-      {sua ? (
+      {hut ? (
+        <div className="ben suacat hutmau">
+          <h3>
+            Lấy màu từ ảnh <span>{b.sku}</span>
+          </h3>
+          <p className="nhac">Chạm hoặc rê trên ảnh để lấy màu, ảnh bìa đổi theo ngay.</p>
+          <div className="ketqua">
+            <Hinh slide={b.media[0]} kieu={kieuCuaAnh(b, t, kho, b.media[0].id)} tt={kho.tt.get(b.media[0].id)} cho={!!t?.id && !kho.tt.has(t.id) && !kho.loi.has(t.id)} rong={480} gap maNen={maCoSan(b, t, b.media[0].id)} />
+          </div>
+          <div className="dai" role="list">
+              <div role="listitem" className="tai">
+                <label className="bia">
+                  <Icon ten="tai" />
+                  Tải ảnh lên
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) setHut({ ...hut, nguon: moTep(f).url });
+                    }}
+                  />
+                </label>
+              </div>
+              {tep && (
+                <div role="listitem" className={tep.url === hut.nguon ? 'dang' : ''}>
+                  <button className="bia" onClick={() => setHut({ ...hut, nguon: tep.url })} aria-label={`Lấy màu từ ảnh tải lên ${tep.ten}`} aria-current={tep.url === hut.nguon}>
+                    <span className="hinh">
+                      <img src={tep.url} alt="" draggable={false} />
+                    </span>
+                  </button>
+                </div>
+              )}
+              {b.media.map((m) => (
+                <div key={m.id} role="listitem" className={m.id === hut.nguon ? 'dang' : ''}>
+                  <button className="bia" onClick={() => setHut({ ...hut, nguon: m.id })} aria-label={`Lấy màu từ ${m.name}`} aria-current={m.id === hut.nguon}>
+                    <Hinh slide={m} kieu={null} rong={200} />
+                    {m.video && <span className="loai">{<Icon ten="video" />}</span>}
+                  </button>
+                </div>
+              ))}
+          </div>
+          <div className="hainut">
+            <button className="nut phu" onClick={huyHut}>
+              Huỷ
+            </button>
+            <button className="nut" disabled={b.nen === hut.cu} onClick={() => setHut(null)}>
+              Dùng màu này
+            </button>
+          </div>
+        </div>
+      ) : sua ? (
         <div className="ben suacat">
           <h3>
             Sửa đường cắt <span>{b.sku}</span>
@@ -261,7 +320,14 @@ export function XemTo(p: {
               {t?.id && (
                 <label className="chon">
                   <input type="checkbox" checked={t.kinh} onChange={(e) => p.onSua({ kinh: e.target.checked })} />
-                  Đồ thuỷ tinh trong
+                  Đồ thuỷ tinh trong, nhìn xuyên được
+                </label>
+              )}
+              {t?.id && t.kinh && kinhCoMau(kho.tt.get(t.id)) && (
+                <label className="truot">
+                  Trong hơn
+                  <input type="range" aria-label="Độ trong của kính" min={0} max={1} step={0.05} value={b.giuMau} onChange={(e) => p.onSua({ giuMau: +e.target.value })} />
+                  Rõ màu hơn
                 </label>
               )}
               {b.media[0].video ? (
@@ -272,6 +338,9 @@ export function XemTo(p: {
                   Nền ảnh bìa <span>{b.nen === null ? `theo mẫu chung (${tenMau(t?.mau ?? 'goc')})` : tenMau(b.nen)}</span>
                 </h3>
                 <BangMau key={b.key} gia={b.nen === 'goc' ? null : (b.nen ?? (t?.mau === 'goc' ? null : (t?.mau ?? null)))} onChon={(nen) => p.onSua({ nen })} />
+                <button className="nut phu coicon" onClick={() => (setSoi(null), setGoc(false), setHut({ nguon: (b.media.find((m, k) => k > 0 && !m.video) ?? b.media[0]).id, cu: b.nen }))}>
+                  <Icon ten="hut" /> Lấy màu từ một ảnh khác
+                </button>
                 <div className="hai">
                   {b.nen !== null && (
                     <button className="chu" onClick={() => p.onSua({ nen: null })}>

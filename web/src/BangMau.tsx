@@ -38,7 +38,7 @@ export function BangMau({ gia, onChon }: { gia: Mau | null; onChon: (m: Mau) => 
         </button>
       ))}
       <label className="rieng" title="Màu tự chọn" data-chon={laRieng || undefined} style={laRieng ? { background: gia! } : undefined}>
-        <input type="color" aria-label="Màu tự chọn" value={rieng} onClick={() => onChon(rieng)} onChange={(e) => (setRieng(e.target.value), onChon(e.target.value))} />
+        <input type="color" aria-label="Màu tự chọn" value={laRieng ? gia! : rieng} onClick={() => laRieng || onChon(rieng)} onChange={(e) => (setRieng(e.target.value), onChon(e.target.value))} />
       </label>
     </div>
   );

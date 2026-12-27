@@ -41,7 +41,7 @@ export async function lenLich(bai: Bai[], chung: Chung, tinh: Map<string, Tinh>,
   const theoThuTu = [...baiDang(bai), ...bai.filter((b) => b.bo)];
   return api.luu(
     theoThuTu.map((b): LuuBai =>
-      b.khoa ? { key: b.key, locked: true } : b.bo ? { key: b.key, skip: true } : { key: b.key, order: b.media.map((m) => m.id), renders: renders.get(b.key)!, ui: { nen: b.nen, kinh: b.kinh, giu: b.giu, net: b.net, chung, may: DOI_MAY } },
+      b.khoa ? { key: b.key, locked: true } : b.bo ? { key: b.key, skip: true } : { key: b.key, order: b.media.map((m) => m.id), renders: renders.get(b.key)!, ui: { nen: b.nen, kinh: b.kinh, giu: b.giu, net: b.net, giuMau: b.giuMau, chung, may: DOI_MAY } },
     ),
   );
 }

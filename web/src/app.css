@@ -134,6 +134,10 @@ summary { cursor: pointer; font-size: 14px; color: var(--muc2); }
 .dai .bia { border-radius: 8px; }
 .dai .dang .bia { box-shadow: 0 0 0 2px var(--mat), 0 0 0 4px var(--muc); }
 .dai .loai { top: 6px; right: 6px; }
+.tai .bia { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px; border: 1.5px dashed var(--muc2); background: none; font-size: 13px; line-height: 1.25; text-align: center; cursor: pointer; }
+.tai svg { width: 20px; height: 20px; }
+.tai input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.tai .bia:focus-within { outline: 2px solid var(--muc); outline-offset: 2px; }
 .labia, .datbia { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; width: 100%; padding: 0; border: 0; background: none; font-size: 13px; }
 .labia { font-weight: 600; }
 .datbia { color: var(--muc2); }
@@ -148,6 +152,14 @@ summary { cursor: pointer; font-size: 14px; color: var(--muc2); }
 .riengbai { display: grid; gap: 12px; border-top: 1px solid var(--ke); padding-top: 14px; }
 .riengbai h3 span { font-weight: 400; color: var(--muc2); }
 .hai { display: flex; gap: 18px; }
+.hut { cursor: crosshair; }
+.hut canvas.that { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tamdiem { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.55); pointer-events: none; }
+.lup { position: absolute; border: 9px solid; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #fff, 0 4px 18px rgba(20, 20, 20, 0.4); pointer-events: none; }
+.ketqua { position: relative; aspect-ratio: 4 / 5; background: var(--xam); border-radius: 8px; overflow: hidden; }
+.hainut { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.nut.phu { background: var(--xam); color: var(--muc); }
+.nut.coicon { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; font-size: 14px; }
 
 @media (max-width: 860px) {
   .app { display: block; padding: 0; }
@@ -181,5 +193,11 @@ summary { cursor: pointer; font-size: 14px; color: var(--muc2); }
   .ben { max-height: 46dvh; padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); gap: 12px; }
   .dai { display: flex; overflow-x: auto; margin: 0 -14px; padding: 4px 14px 0; }
   .dai > div { flex: 0 0 76px; }
+  .hutmau { grid-template-columns: 128px minmax(0, 1fr); }
+  .hutmau h3, .hutmau .hainut { grid-column: 1 / -1; }
+  .hutmau .ketqua { grid-row: 2 / span 2; }
+  .hutmau .nhac { grid-area: 2 / 2; }
+  .hutmau .dai { grid-area: 3 / 2; margin: 0 -14px 0 -4px; padding: 4px 14px 4px 4px; }
+  .hutmau .dai > div { flex-basis: 58px; }
 }
 @media (prefers-reduced-motion: reduce) { .hinh.cho img { animation: none; opacity: 0.6; } }

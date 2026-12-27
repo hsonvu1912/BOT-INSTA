@@ -15,6 +15,7 @@ uniform float uBac;       // bậc thu nhỏ của ảnh để biết đang ở 
 uniform vec4 uCua;        // khung nhìn trên ảnh gốc: x, y, rộng, cao (tỉ lệ 0–1)
 uniform vec2 uCo;         // cỡ ảnh ra (px)
 uniform float uTi;        // cao / rộng
+uniform vec3 uMauPhong;     // màu phông sạch (tuyến tính)
 uniform float uTiAnh;     // cao / rộng của ảnh gốc
 uniform vec2 uBuoc;       // 1 / cỡ ảnh gốc (px)
 uniform int uChat;        // loại chất liệu
@@ -33,6 +34,8 @@ uniform float uHat;       // màu nền hắt lên món đồ
 uniform float uXemGoc;    // 1 = chỉ vẽ ảnh gốc
 uniform float uTrong;     // 1 = đồ thuỷ tinh trong suốt
 uniform float uNet;       // nhấn nét kính: 1 = kính dày rõ nét sẵn, tới 4 = thành mỏng gần như vô hình
+uniform vec3 uKinh;       // màu riêng của kính: lượng hút từng kênh ở chỗ dày (0 = kính không màu)
+uniform float uGiu;       // kính có màu: 0 = nhìn xuyên hết, 1 = màu kính rõ nhất
 uniform vec4 uVanK;       // ảnh bề mặt: cao/rộng, xoay 90° (0/1), độ tương phản vân, kiểu chi tiết mịn (0 không, 1 thớ gỗ, 2 vữa)
 uniform float uVanMau;    // 1 = nhuộm vân theo uMau, 0 = giữ nguyên màu ảnh bề mặt
 
@@ -123,6 +126,10 @@ Chat chatCoKhoi(vec2 p, vec2 fw, out float khoi){
 
 vec3 veSrgb(vec3 c){ return mix(c*12.92, 1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055, step(.0031308,c)); }
 
+// món đồ có phải kính CÓ MÀU không (0–1)
+float kinhMau(){ return uTrong*smoothstep(.2,.6,length(uKinh)); }
+float moNen=1.;            // >1 = nhìn nền qua thành kính dày, vân bị nhoè đi
+
 // Nền mới (chưa có bóng) tại điểm q (đơn vị = bề rộng ảnh, y xuống)
 vec3 nenMoi(vec2 q){
   // bảng phối cảnh theo hàng: x = độ xa, y = quãng đường trên mặt nền, z = "là tường" 0–1, w = co giãn theo dọc
@@ -132,7 +139,7 @@ vec3 nenMoi(vec2 q){
   vec2 p=vec2((q.x-uXTam)*m.x, m.y)/uCoVan+uGoc*vec2(13.7,7.9);
   vec2 fw=vec2(m.x,m.w)*px/uCoVan;
   float xaNet=mix(1.,3.,smoothstep(.15,.7,max(0.,uTam-q.y))); // phía xa hơi mất nét như ống kính thật
-  float khoi; Chat c=chatCoKhoi(p,fw*xaNet,khoi);
+  float khoi; Chat c=chatCoKhoi(p,fw*xaNet*moNen,khoi);
   vec3 mau=c.mau*khoi;
   // ánh sáng: đèn lớn một bên, sáng dần về phía đèn, tối nhẹ ở góc và phía trên tường
   vec2 v=vec2(q.x-uXTam, q.y-(uTam-.18));
@@ -192,6 +199,23 @@ void main(){
   float sb=pow(clamp(s,.02,1.),uBong*(1.+(uChat==0?.2:.6)*(1.-smoothstep(.1,.8,sang(uMau)))));
   vec3 N=N0*mix(vec3(sb),pow(vec3(sb),1.+.35*(1.-uMau/max(max(uMau.r,uMau.g),max(uMau.b,.02)))),.6);
 
+  // kính có màu thì ánh sáng lọt qua nhuộm luôn vào bóng
+  float coMau=kinhMau();
+  N*=exp(-uKinh/max(length(uKinh),.5)*.75*coMau*(1.-sb)*(1.-smoothstep(.3,.7,vung.r)));
+  // sát chân món đồ, ảnh gốc có sẵn bóng nhuộm màu và các đốm sáng kính hội tụ xuống bàn: chép nguyên sang nền mới
+  if(coMau>0.&&trongKhung>.5){
+    vec3 sach=uMauPhong/sang(uMauPhong)*max(sang(ph.rgb)/max(vung.b,.1),.02), tg=vec3(0.); float tw=0.;
+    for(int k=0;k<9;k++){ float g=float(k)*.7854; vec2 o=k<8?vec2(cos(g),sin(g)/uTiAnh)*.0022:vec2(0.); vec4 b=textureLod(uAnh,kUv+o,uBac*.3); float w=pow(1.-b.a,4.)+1e-4; tg+=b.rgb*w; tw+=w; }
+    vec3 bm=clamp(tg/tw/sach,.05,1.6);
+    // ảnh bị làm nét quá tay có quầng sáng ôm sát mép: chỗ nào sáng hơn điểm xa mép hơn một chút thì theo điểm xa
+    vec2 d=vec2(.004,.004/uTiAnh); float lb=uBac*.8;
+    vec2 ga=vec2(textureLod(uAnh,kUv+vec2(d.x,0.),lb).a-textureLod(uAnh,kUv-vec2(d.x,0.),lb).a,textureLod(uAnh,kUv+vec2(0.,d.y),lb).a-textureLod(uAnh,kUv-vec2(0.,d.y),lb).a);
+    float lg=length(ga);
+    if(lg>.01){ vec4 xa=textureLod(uAnh,kUv-ga/lg*d*2.,uBac*.3); if(xa.a<.1) bm*=mix(1.,min(1.,sang(xa.rgb/sach)/max(sang(bm),.02)),smoothstep(.01,.12,lg)); }
+    float vungB=max(smoothstep(.99,.9,ph.a),smoothstep(.01,.15,quanh))*(1.-smoothstep(.3,.7,vung.r));
+    N=mix(N,N0*pow(bm,vec3(uBong*1.1)),coMau*vungB);
+  }
+
   // món đồ: gỡ phần phông cũ lẫn trong pixel mép rồi mới cân màu
   vec3 F=a>.003?clamp((I-(1.-a)*ph.rgb)/max(a,.05),0.,1.):I;
   float mep=smoothstep(1.,.55,quanh);
@@ -204,12 +228,21 @@ void main(){
   if(trong>0.){
     // chia cho phông SẠCH (không bóng): bóng thật nhìn xuyên qua đáy ly vẫn nằm trong T, không nhân bóng thêm lần nữa
     vec3 pc=max(ph.rgb/max(vung.b,.1),vec3(.02)); float lp=sang(pc);
+    // kính màu nhuộm hồng, nhuộm xanh cả bóng dưới chân: lấy bóng đó làm mốc trắng thì kính bị ám màu ngược lại
+    pc=mix(pc,uMauPhong/sang(uMauPhong)*lp,coMau);
     vec3 T=I/pc;
     // khúc xạ: thành kính dày bẻ cong hoa văn nền. Độ dốc sáng tối của ảnh gốc cho biết mặt kính đang nghiêng về đâu
     vec2 e=vec2(.0035,.0035/uTi)*vec2(uCua.z,uCua.w); float b=uBac*.5;
     vec2 g=vec2(sang(textureLod(uAnh,kUv+vec2(e.x,0.),b).rgb)-sang(textureLod(uAnh,kUv-vec2(e.x,0.),b).rgb),
                 sang(textureLod(uAnh,kUv+vec2(0.,e.y),b).rgb)-sang(textureLod(uAnh,kUv-vec2(0.,e.y),b).rgb))/lp;
-    vec3 nk=nenMoi(q+clamp(g*.10,-.03,.03));
+    if(coMau>0.){                                            // kính dày nhiều mặt cắt: độ dốc lấy rộng và mượt, kẻo vân gỗ gãy răng cưa
+      vec2 g2=vec2(0.); float b2=uBac*.9;
+      for(int k=1;k<=3;k++){ vec2 o=e*(1.+1.1*float(k)), c=e*.8*vec2(k==2?-1.:1.,k==3?-1.:1.);
+        g2+=vec2(sang(textureLod(uAnh,kUv+c+vec2(o.x,0.),b2).rgb)-sang(textureLod(uAnh,kUv+c-vec2(o.x,0.),b2).rgb),
+                 sang(textureLod(uAnh,kUv+c+vec2(0.,o.y),b2).rgb)-sang(textureLod(uAnh,kUv+c-vec2(0.,o.y),b2).rgb)); }
+      g2/=3.*lp; g=mix(g,g2*.4*smoothstep(.06,.3,length(g2)),coMau); // đáy phẳng thì vân nền vẫn thẳng
+    }
+    moNen=mix(1.,2.5,coMau); vec3 nk=nenMoi(q+clamp(g*.10,-.03,.03)); moNen=1.;
     float ln=sang(nk), toi=1.-smoothstep(.02,.06,ln), vua=1.-smoothstep(.25,.75,ln);
     // chỗ kính dày / nghiêng tối đi: nhân vào màu nền nên vẫn mang màu nền chứ không xám
     vec3 tr=pow(clamp(T,0.,1.),vec3(mix(1.05,1.5,vua)+.5*(1.-smoothstep(.05,.2,ln))));
@@ -226,10 +259,50 @@ void main(){
     // nền rất tối thì chỗ dày không thể tối hơn nữa; ở studio nó bắt sáng viền ⇒ lật thành nét sáng
     K+=toi*max(0.,.95-clamp(sang(T)*pow(clamp(nd+.018,.3,1.),1.2*net),0.,1.))*.42*uCan;
     K=mix(K,vec3(1.),hl*.95)+.008;
-    // kính MÀU đậm: ánh sáng còn vào từ mọi phía rồi tán ra trong lòng kính ⇒ giữ một phần màu riêng, kẻo lọ xanh đặt trên
-    // nền đỏ gạch thành màu bùn. Kính không màu thì độ rực gần 0 nên không đổi gì.
-    float ruc=1.-min(tr.r,min(tr.g,tr.b))/max(max(tr.r,max(tr.g,tr.b)),.02);
-    D=mix(D,K,trong*(1.-.5*smoothstep(.45,.95,ruc)));
+    // kính CÓ MÀU: ảnh gốc trên phông trắng là ánh PHÔNG lọt qua (chỗ mỏng sáng, gờ dày sậm). Trên nền đậm thì ngược lại: chỗ mỏng
+    // nhìn xuyên thấy nền nên tối, gờ dày gom ánh ĐÈN chạy trong khối kính nên sáng và rực màu. Chỉ chỗ sáng HƠN cả phông (hl)
+    // mới là đèn thật, được giữ trắng; chỗ sáng bằng phông là phông trắng cũ lọt qua, giữ lại sẽ thành các mảng trắng lạc lõng.
+    if(coMau>0.){
+      vec3 t=min(F/pc,vec3(1.15)); float mx=max(t.r,max(t.g,t.b)), ruc=1.-min(t.r,min(t.g,t.b))/max(mx,.05);
+      float dam=ruc/(1.-exp(-max(uKinh.r,max(uKinh.g,uKinh.b))));      // 0 = kính mỏng gần như không màu, 1 = dày cỡ thân món đồ
+      float giu=smoothstep(.5,1.,uGiu), mep2=smoothstep(.55,.98,textureLod(uAnh,kUv,uBac*.45).a);
+      // khe hở giữa đáy kính và đường cắt cũng là mặt bàn: tối theo bóng đổ như nền quanh nó, kẻo thành vệt sáng
+      float khe=(1.-smoothstep(.7,1.,textureLod(uAnh,kUv,uBac).a))*(1.-smoothstep(.2,.45,ruc));
+      vec3 nb=nk*mix(1.,sb,khe);
+      // nền sáng: gần như ảnh gốc, chỉ đổi tông theo nền
+      float gi=(uGiu<.5?mix(.04,.28,uGiu*2.):mix(.28,1.,uGiu*2.-1.))*mix(mix(.6,1.2,clamp(dam/1.15,0.,1.)),1.,giu);
+      gi=max(gi,hl*.9)*mep2*(1.-khe);                              // sát mép còn dính phông trắng cũ, kẻo thành viền sáng
+      vec3 Ks=t*mix(nb,vec3(.8),gi);
+      // nền đậm: đảo sáng tối như trên. Nét so với vùng quanh nó giữ cho mặt kính bóng, không thành mảng đục
+      float ro=1.-smoothstep(.22,.6,ln);
+      if(ro>0.){
+        float L=sang(t), tb=0., Lm=sang(textureLod(uAnh,kUv,uBac*.3).rgb)/lp; vec2 r=vec2(.0085,.0085/uTi)*vec2(uCua.z,uCua.w);
+        for(int k=0;k<8;k++){ float f=float(k)*.7854; tb+=sang(textureLod(uAnh,kUv+r*vec2(cos(f),sin(f)),uBac).rgb); }
+        tb=max((tb+2.*sang(textureLod(uAnh,kUv,uBac).rgb))/(10.*lp),.04);
+        float ct=L/tb, g2=.002+mix(.6,1.9,uGiu)*pow(clamp((min(dam,1.25)-.36)/1.2,0.,1.),2.4);
+        float dac=smoothstep(.5,1.,dam); vec3 gom=mix(1.4,1.3,dac)*pow(t/max(mx,.05),vec3(mix(1.05,1.2,dac)))*pow(min(mx,1.2),.8)*pow(clamp(ct,.25,2.2),1.2)*mix(.6,1.,mep2);
+        float lap=clamp(ct-1.1,0.,1.)*clamp(L-.25,0.,1.)*clamp(1.15-1.1*ruc,0.,1.)*mep2;
+        // nét mảnh (gân, viền, vân khắc) thì giữ: so với vòng rất hẹp quanh nó, nên mảng phông loang rộng không lọt vào.
+        // Gân thật sáng hơn CẢ HAI bên; chỉ hơn một bên là rìa của mảng phông, giữ nhẹ thôi kẻo thành nét bút viền quanh
+        float song=0., hep=0., rong=9.;
+        for(int k=0;k<4;k++){
+          float f=float(k)*.7854; vec2 q=r*.36*vec2(cos(f),sin(f));
+          float a1=sang(textureLod(uAnh,kUv+q,uBac*.5).rgb)/lp, a2=sang(textureLod(uAnh,kUv-q,uBac*.5).rgb)/lp;
+          song=max(song,Lm/max(max(a1,a2),.06)-1.); hep+=a1+a2;
+          rong=min(rong,max(sang(textureLod(uAnh,kUv+q*6.,uBac*.8).rgb),sang(textureLod(uAnh,kUv-q*6.,uBac*.8).rgb)));
+        }
+        float ria=Lm/max(hep/8.,.06)-1.02;
+        float net2=(.9*pow(clamp((song-.045)*2.2,0.,1.),1.2)+.25*pow(clamp(ria*1.7,0.,1.),1.5))*smoothstep(.2,.8,L)*mep2*(1.-khe);
+        vec3 nets=net2*mix(exp(-.45*uKinh),pow(t/max(mx,.05),vec3(1.1)),smoothstep(.08,.4,ruc));
+        // đèn: sáng hơn phông VÀ hơn cả hai bên ở khoảng cách xa hơn; cả vùng cùng sáng thì chỉ là phông chỗ đó sáng
+        float sm=sang(textureLod(uAnh,kUv,uBac*.3+1.).rgb)/lp;
+        float den=.7*smoothstep(.98,1.14,sm)*smoothstep(1.02,1.09,sm*lp/max(rong,.02))*mep2;
+        vec3 Kd=nets+t*nb*(1.-min(g2,1.))*sqrt(clamp(ct,.4,1.))+gom*g2+.8*lap*exp(-1.4*uKinh)+(.012+.036*uGiu)*pow(t,vec3(1.4))*exp(-.7*uKinh)*mep2*(1.-khe);
+        Ks=mix(Ks,mix(Kd,vec3(.95),max(.95*pow(hl,1.2)*mep2,den)),ro);
+      }
+      K=mix(K,Ks,coMau);
+    }
+    D=mix(D,K,trong);
   }
   vec3 C=mix(N,D,a);
   vec3 o=veSrgb(clamp(C,0.,1.));

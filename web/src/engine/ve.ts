@@ -27,6 +27,8 @@ export interface KieuVe {
   canSang: number;
   /** món đồ có phần thuỷ tinh trong: nhìn xuyên ra nền mới (chỗ đục như chân kim loại vẫn giữ nguyên) */
   thuyTinh: boolean;
+  /** kính có màu: 0 = nhìn xuyên hết ra nền, 1 = màu kính rõ nhất */
+  giuMau: number;
   /** hạt giống vân */
   hat: number;
 }
@@ -206,6 +208,9 @@ export class MayVe {
     gl.uniform1f(this.u('uHat'), 0.35);
     gl.uniform1f(this.u('uTrong'), kieu.thuyTinh ? 1 : 0);
     gl.uniform1f(this.u('uNet'), Math.min(4, Math.max(1, 0.3 / Math.max(0.03, pt.netKinh))));
+    gl.uniform3fv(this.u('uKinh'), pt.sacKinh);
+    gl.uniform3fv(this.u('uMauPhong'), pt.mauPhong);
+    gl.uniform1f(this.u('uGiu'), kieu.giuMau);
     gl.uniform1f(this.u('uXemGoc'), xemGoc ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
