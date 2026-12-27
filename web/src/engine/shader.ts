@@ -244,26 +244,30 @@ void main(){
     K+=toi*max(0.,.95-clamp(sang(T)*pow(clamp(nd+.018,.3,1.),1.2*net),0.,1.))*.42*uCan;
     K=mix(K,vec3(1.),hl*.95)+.008;
     // kính CÓ MÀU: ảnh gốc trên phông trắng là ánh PHÔNG lọt qua (chỗ mỏng sáng, gờ dày sậm). Trên nền đậm thì ngược lại: chỗ mỏng
-    // nhìn xuyên thấy nền nên tối, gờ dày gom ánh ĐÈN chạy trong khối kính nên sáng và rực màu, lấp lánh trắng nổi hẳn lên.
+    // nhìn xuyên thấy nền nên tối, gờ dày gom ánh ĐÈN chạy trong khối kính nên sáng và rực màu. Chỉ chỗ sáng HƠN cả phông (hl)
+    // mới là đèn thật, được giữ trắng; chỗ sáng bằng phông là phông trắng cũ lọt qua, giữ lại sẽ thành các mảng trắng lạc lõng.
     if(coMau>0.){
       vec3 t=min(F/pc,vec3(1.15)); float mx=max(t.r,max(t.g,t.b)), ruc=1.-min(t.r,min(t.g,t.b))/max(mx,.05);
       float dam=ruc/(1.-exp(-max(uKinh.r,max(uKinh.g,uKinh.b))));      // 0 = kính mỏng gần như không màu, 1 = dày cỡ thân món đồ
       float giu=smoothstep(.5,1.,uGiu), mep2=smoothstep(.55,.98,textureLod(uAnh,kUv,uBac*.45).a);
+      // khe hở giữa đáy kính và đường cắt cũng là mặt bàn: tối theo bóng đổ như nền quanh nó, kẻo thành vệt sáng
+      float khe=(1.-smoothstep(.7,1.,textureLod(uAnh,kUv,uBac).a))*(1.-smoothstep(.2,.45,ruc));
+      vec3 nb=nk*mix(1.,sb,khe);
       // nền sáng: gần như ảnh gốc, chỉ đổi tông theo nền
       float gi=(uGiu<.5?mix(.04,.28,uGiu*2.):mix(.28,1.,uGiu*2.-1.))*mix(mix(.6,1.2,clamp(dam/1.15,0.,1.)),1.,giu);
-      gi=max(gi,hl*.9)*mep2;                                 // sát mép còn dính phông trắng cũ, kẻo thành viền sáng
-      vec3 Ks=t*mix(nk,vec3(.8),gi);
+      gi=max(gi,hl*.9)*mep2*(1.-khe);                              // sát mép còn dính phông trắng cũ, kẻo thành viền sáng
+      vec3 Ks=t*mix(nb,vec3(.8),gi);
       // nền đậm: đảo sáng tối như trên. Nét so với vùng quanh nó giữ cho mặt kính bóng, không thành mảng đục
-      float ro=1.-smoothstep(.15,.6,ln);
+      float ro=1.-smoothstep(.22,.6,ln);
       if(ro>0.){
         float L=sang(t), tb=0.; vec2 r=vec2(.0085,.0085/uTi)*vec2(uCua.z,uCua.w);
         for(int k=0;k<8;k++){ float f=float(k)*.7854; tb+=sang(textureLod(uAnh,kUv+r*vec2(cos(f),sin(f)),uBac).rgb); }
         tb=max((tb+2.*sang(textureLod(uAnh,kUv,uBac).rgb))/(10.*lp),.04);
-        float ct=L/tb, g2=.01+mix(.6,1.9,uGiu)*pow(clamp((dam-.33)/1.28,0.,1.),2.2);
+        float ct=L/tb, g2=.002+mix(.6,1.9,uGiu)*pow(clamp((dam-.33)/1.28,0.,1.),2.2);
         vec3 gom=1.5*pow(t/max(mx,.05),vec3(1.05))*pow(min(mx,1.2),.8)*pow(clamp(ct,.25,2.2),1.2)*mix(.6,1.,mep2);
         float lap=clamp(ct-1.1,0.,1.)*clamp(L-.25,0.,1.)*clamp(1.15-1.1*ruc,0.,1.)*mep2;
-        vec3 Kd=t*nk*(1.-min(g2,1.))*sqrt(clamp(ct,.4,1.6))+gom*g2+1.45*lap*exp(-.13*uKinh)+mix(0.,.06,uGiu)*L*L*exp(-.8*uKinh);
-        Ks=mix(Ks,mix(Kd,vec3(.95),hl*.9*mep2),ro);
+        vec3 Kd=t*nb*(1.-min(g2,1.))*sqrt(clamp(ct,.4,1.))+gom*g2+.8*lap*exp(-1.4*uKinh)+.03*uGiu*uGiu*L*L*exp(-.8*uKinh);
+        Ks=mix(Ks,mix(Kd,vec3(.95),.95*pow(hl,1.5)*mep2),ro);
       }
       K=mix(K,Ks,coMau);
     }
