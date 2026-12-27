@@ -39,3 +39,20 @@ node ../sorter.test.js                   # test phía bot
 ```
 
 Ảnh bề mặt trong `web/public/van` lấy từ Poly Haven (CC0). Phông chữ Be Vietnam Pro (OFL 1.1).
+
+## Flash sale 24 giờ (Màu Mè)
+
+Báo cáo 11h đề xuất món vào thứ 2, 4, 6 → trạm `discord-relay` gọi `POST /flash-sale` → bot soát kho, vẽ ảnh, gửi vào Discord kèm nút **Duyệt** / **Bỏ qua** → có người duyệt thì đúng **18:30** bot soát kho lần nữa, bỏ món đã bán hoặc vừa đổi, rồi đăng story (không đăng bài) → 18:30 hôm sau bot nhắc trả lại giá trong kho. 17:30 chưa ai duyệt thì bot nhắc, 18:30 vẫn chưa thì không đăng. Instagram lỗi thì thử lại tới 19:00. Bot chỉ đọc kho, không ghi. Đổi ngày giờ: hằng `SLOT` trong `src/flash-sale.js`, và ngày trong tuần ở báo cáo 11h.
+
+| Biến môi trường | Để làm gì |
+|---|---|
+| `FLASH_SALE_TOKEN` | Mã bí mật giữa trạm và bot. **Thiếu thì cả tính năng tắt.** |
+| `FLASH_SALE_CHANNEL_ID` | Kênh gửi bản xem trước. Thiếu thì dùng kênh đầu tiên trong `ALLOWED_CHANNEL_IDS`. |
+| `FLASH_SALE_SHOP` | `TEST` để đăng thử lên tài khoản Test (sổ riêng). Thiếu thì là `MAUME`. |
+| `FLASH_SALE_FONT_URL` | Không bắt buộc: nơi tải phông chữ, mặc định `https://maume.asia/fonts`. |
+
+Sổ nằm ở tab `FLASH_SALE` của sheet hàng đợi, bot tự tạo. Trạng thái **KHÔNG RÕ** = mất liên lạc với Instagram đúng lúc đăng: mở Instagram xem, bot không tự đăng lại.
+
+```bash
+node flash-sale.test.js   # thử không cần mạng
+```

@@ -8,6 +8,7 @@
     "deploy:commands": "node src/deploy-commands.js"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "axios": "^1.6.8",
     "discord.js": "^14.16.3",
     "express": "^5.2.1",

@@ -16,6 +16,7 @@ const { createMediaHandler, prefetchFile, clearBufferedFiles } = require("./medi
 const { isVideoName, defaultOrder, orderedMedia, parsePlan } = require("./plan");
 const { createSorter, sorterUrl, PREFIX: SORTER_PREFIX } = require("./sorter");
 const renderStore = require("./render-store");
+const { createFlashSale, PREFIX: FLASH_PREFIX, PATH: FLASH_PATH } = require("./flash-sale");
 
 const {
   parseFolderIdFromUrl, getFolderName, deriveSkuFromFolderName,
@@ -1119,6 +1120,13 @@ async function main() {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   const { sheets, drive } = await getClients();
 
+  // Flash sale 24h: tắt hẳn khi chưa đặt FLASH_SALE_TOKEN. FLASH_SALE_SHOP=TEST để đăng thử lên tài khoản Test.
+  const flashShop = SHOP[optEnv("FLASH_SALE_SHOP") || "MAUME"] ? (optEnv("FLASH_SALE_SHOP") || "MAUME") : "MAUME";
+  const flashSale = createFlashSale({
+    client, sheets, drive, queueSheetId: QUEUE_SHEET_ID, stockSheetId: SHOP.MAUME.sheetId,
+    shop: SHOP[flashShop], test: flashShop !== "MAUME", isPaused: () => isShopPaused(flashShop),
+  });
+
   // ===== Discord connection monitoring =====
   client.on("warn", (msg) => console.warn("[DISCORD_WARN]", msg));
   client.on("error", (err) => console.error("[DISCORD_ERROR]", err.message));
@@ -1149,6 +1157,7 @@ async function main() {
     setTimeout(() => startTokenReminder(client), 30000);
     registerTestTokenCommand(client);
     webDeploy.init({ client });
+    flashSale.init();
 
     if (!global.__MEDIA_PROXY_STARTED__) {
       global.__MEDIA_PROXY_STARTED__ = true;
@@ -1171,6 +1180,7 @@ async function main() {
           if (u.pathname === SORTER_PREFIX || u.pathname.startsWith(`${SORTER_PREFIX}/`)) {
             return await sorter.handle(req, res, u);
           }
+          if (u.pathname === FLASH_PATH) return await flashSale.handle(req, res);
         } catch (e) {
           console.error("[HTTP] dispatcher error:", e.message);
         }
@@ -1189,6 +1199,7 @@ async function main() {
   });
 
   client.on("interactionCreate", async (interaction) => {
+    if (interaction.isButton?.() && interaction.customId.startsWith(FLASH_PREFIX)) return flashSale.onButton(interaction);
     if (!interaction.isChatInputCommand()) return;
 
     // === CHANNEL GUARD ===
