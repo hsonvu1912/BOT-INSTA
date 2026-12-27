@@ -3,12 +3,13 @@
  * Chỉ đăng story, không đăng bài (user chốt 26/12).
  *
  *   báo cáo 11h (thứ 2, 4, 6) → trạm chuyển tin POST /flash-sale → bot dựng ảnh, gửi vào Discord kèm nút Duyệt / Bỏ qua
- *   → có người bấm Duyệt → 18:30 soát kho lần nữa → đăng story → 18:30 hôm sau nhắc trả lại giá trên web.
+ *   → có người bấm Duyệt → 18:30 soát kho lần nữa → đăng story.
  *
  * NGUYÊN TẮC
  *  - Không ai duyệt trước 18:30 thì không có gì lên Instagram.
  *  - Lúc đăng, món nào đã bán hoặc khác với bản đã duyệt thì bỏ ra, chỉ đăng những món còn đúng.
  *  - Không bao giờ tự đăng lại khi không chắc story đã lên hay chưa: báo người vào xem.
+ *  - Không nhắc ai sửa giá trong kho: bán được thì nhân viên tự điền giá (user chốt 27/12).
  *  - Không ghi vào kho. Trạng thái nằm ở tab FLASH_SALE trong sheet hàng đợi, nên bot khởi động lại vẫn nhớ.
  *  - Việc phụ: lỗi ở đây không được chạm vào việc đăng drop. Thiếu biến FLASH_SALE_TOKEN thì cả tính năng tắt.
  */
@@ -316,12 +317,10 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     log(`${row.id}: đã đăng story ${mediaId}`);
     await closeMessage(row, `⚡ Flash sale ${shop.name}: ${row.nguoi_bam} đã duyệt, story đã đăng, ${D.untilText(until)}.`);
     const lines = [`✅ Story flash sale ${shop.name} đã lên Instagram, ${D.untilText(until)}.${leftOut(out)}`];
-    if (test) lines.push("Đây là bản đăng thử, không cần sửa gì trong kho.");
-    else lines.push(`\n**Cần làm trên kho** để web hiện đúng giá: điền giá sale (cột Y), hết giờ thì xoá đi.\n${priceList(good)}`);
+    if (test) lines.push("Đây là bản đăng thử.");
     if (!saved) lines.push(`\n⚠️ Bot chưa ghi được sổ. Sửa giúp tab ${tab} dòng ${row.rowNum}: trạng thái thành "${S.POSTED}".`);
     await tell(ch, lines.join("\n"), out.length ? storyFile(story) : {});
   }
-  const priceList = (items) => items.map((x) => `• ${x.skus.join(", ")}: ${D.vnd(x.sale)}`).join("\n");
 
   /* ===== Soát định kỳ: tới giờ đăng, chưa ai duyệt, đợt hết giờ, đợt đang đăng thì bot tắt ===== */
   async function sweepRow(row) {
@@ -331,10 +330,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       await book.set(row, { trang_thai: S.UNSURE, ghi_chu: "bot khởi động lại giữa lúc đăng" });
       await tell(await channel(row.kenh), "⚠️ Bot khởi động lại đúng lúc đang đăng flash sale nên **không rõ story đã lên chưa**. Mở Instagram xem giúp. Bot sẽ không tự đăng lại.");
     } else if (st === S.POSTED && row.het_luc && now >= untilOf(row)) {
-      await book.set(row, { trang_thai: S.ENDED });
-      if (test) return;
-      const skus = JSON.parse(row.mon).map((x) => x.sku).join(", ");
-      await tell(await channel(row.kenh), `⚡ Flash sale ${shop.name} đã hết 24 giờ. Nhớ xoá giá sale (cột Y) trong kho của: ${skus}, kèm những cái cùng mẫu nếu đã điền.`);
+      await book.set(row, { trang_thai: S.ENDED }); // chỉ khép sổ, không nhắn gì
     } else if (st === S.APPROVED && now >= slotOf(row) && !heldByOther(row)) {
       busy.add(row.id);
       try { await postDue(row); } finally { busy.delete(row.id); }
