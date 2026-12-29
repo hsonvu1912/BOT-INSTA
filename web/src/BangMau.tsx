@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { SlideMay } from './api';
 import { chatCua, kieuVe, type Chung, type Mau } from './bai';
 import { CHAT, GIAY, timChat, type ChatLieu } from './engine/chatlieu';
 import { may } from './engine/may';
 import { xepVe } from './hangve';
+import { HopLayMau, NutLayMau } from './LayMau';
 
 export const tenMau = (m: Mau) => (m === 'goc' ? 'Nền gốc' : m === 'tu-dong' ? 'Tự phối' : m[0] === '#' ? 'Màu riêng' : (timChat(m)?.ten ?? m));
 
@@ -59,10 +61,13 @@ export function Chon<T extends string>({ nhan, gia, cac, onDoi }: { nhan: string
 export const mauHien = (m: Mau) => (m === 'tu-dong' ? undefined : chatCua(m, undefined, '', false).mau);
 
 /** Mẫu nền áp cho mọi bài chưa chỉnh riêng. */
-export function NenChung({ chung, dat, soRieng, onBoRieng }: { chung: Chung; dat: (m: Partial<Chung>) => void; soRieng: number; onBoRieng: () => void }) {
+export function NenChung({ chung, dat, soRieng, onBoRieng, anh, xemThu }: { chung: Chung; dat: (m: Partial<Chung>) => void; soRieng: number; onBoRieng: () => void; anh: SlideMay[]; xemThu: (m: Mau) => ReactNode }) {
   const [o, setO] = useState(0);
+  const [hut, setHut] = useState<{ nguon: string; cu: Mau } | null>(null); // đang lấy màu từ ảnh nào, màu trước đó để huỷ
   const { soLe } = chung;
   const oDang = Math.min(o, soLe.length - 1);
+  const gia = chung.kieu === 'cung' ? chung.cung : soLe[oDang];
+  const datMau = (m: Mau) => dat(chung.kieu === 'cung' ? { cung: m } : { soLe: soLe.map((c, i) => (i === oDang ? m : c)) });
   return (
     <>
       <Chon
@@ -95,11 +100,9 @@ export function NenChung({ chung, dat, soRieng, onBoRieng }: { chung: Chung; dat
       )}
       {chung.kieu !== 'goc' && (
         <>
-          <BangMau
-            key={chung.kieu + oDang}
-            gia={chung.kieu === 'cung' ? chung.cung : soLe[oDang]}
-            onChon={(m) => dat(chung.kieu === 'cung' ? { cung: m } : { soLe: soLe.map((c, i) => (i === oDang ? m : c)) })}
-          />
+          <BangMau key={chung.kieu + oDang} gia={gia} onChon={datMau} />
+          <NutLayMau nhanAnh="Ảnh các bài" dau={anh[0]?.id} onMo={(nguon) => setHut({ nguon, cu: gia })} />
+          {hut && <HopLayMau cac={anh} dau={hut.nguon} xemThu={xemThu(gia)} onMau={datMau} onHuy={() => (datMau(hut.cu), setHut(null))} onDung={() => setHut(null)} />}
         </>
       )}
       {soRieng > 0 && (
