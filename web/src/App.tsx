@@ -8,7 +8,7 @@ import { Hinh } from './Hinh';
 import { canTach, choTach, datNet, docKho, thuLai, useKho } from './kho';
 import { lenLich } from './luu';
 import { O } from './O';
-import { tinhHet } from './tinh';
+import { kieuCuaAnh, maCoSan, tinhHet } from './tinh';
 import { XemTo } from './XemTo';
 
 const KHOA_NHAP = `sap-xep:${DOT}`;
@@ -163,6 +163,13 @@ export function App() {
     </button>
   );
   const soRieng = conLai.filter((b) => b.nen !== null).length;
+  // xem thử màu chung trên bài đầu tiên đang dùng màu đó
+  const xemThu = (mau: string) => {
+    const b = conLai.find((x) => x.nen === null && tinh.get(x.key)?.id && tinh.get(x.key)!.mau === mau);
+    if (!b) return <span className="hinh" style={{ background: mauHien(mau) }} />;
+    const t = tinh.get(b.key)!;
+    return <Hinh slide={b.media[0]} kieu={kieuCuaAnh(b, t, kho, t.id!)} tt={kho.tt.get(t.id!)} cho={!kho.tt.has(t.id!) && !kho.loi.has(t.id!)} rong={480} gap maNen={maCoSan(b, t, t.id!)} />;
+  };
 
   return (
     <div className="app">
@@ -248,7 +255,7 @@ export function App() {
           <h2>Màu nền</h2>
           {dot.canCut ? (
             <>
-              <NenChung chung={chung} dat={(m) => setChung((c) => ({ ...c, ...m }))} soRieng={soRieng} onBoRieng={() => setBai((ds) => ds.map((b) => (b.khoa ? b : { ...b, nen: null })))} />
+              <NenChung chung={chung} dat={(m) => setChung((c) => ({ ...c, ...m }))} soRieng={soRieng} onBoRieng={() => setBai((ds) => ds.map((b) => (b.khoa ? b : { ...b, nen: null })))} anh={dang.flatMap((b) => b.media.find((m) => !m.video) ?? [])} xemThu={xemThu} />
               {!dot.persistent && tongTach > 0 && <p className="nhac">Bot chưa nối với folder Drive (biến DRIVE_SAVE_URL). Nếu bot khởi động lại trước giờ đăng thì ảnh đổi nền bị mất, bài sẽ dừng lại và báo trong Discord.</p>}
             </>
           ) : (

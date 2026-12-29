@@ -136,8 +136,8 @@ summary { cursor: pointer; font-size: 14px; color: var(--muc2); }
 .dai .loai { top: 6px; right: 6px; }
 .tai .bia { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px; border: 1.5px dashed var(--muc2); background: none; font-size: 13px; line-height: 1.25; text-align: center; cursor: pointer; }
 .tai svg { width: 20px; height: 20px; }
-.tai input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.tai .bia:focus-within { outline: 2px solid var(--muc); outline-offset: 2px; }
+.tai input, .layanh input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.tai .bia:focus-within, .layanh label:focus-within { outline: 2px solid var(--muc); outline-offset: 2px; }
 .labia, .datbia { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; width: 100%; padding: 0; border: 0; background: none; font-size: 13px; }
 .labia { font-weight: 600; }
 .datbia { color: var(--muc2); }
@@ -159,8 +159,17 @@ summary { cursor: pointer; font-size: 14px; color: var(--muc2); }
 .ketqua { position: relative; aspect-ratio: 4 / 5; background: var(--xam); border-radius: 8px; overflow: hidden; }
 .hainut { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
 .nut.phu { background: var(--xam); color: var(--muc); }
+.layanh { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.layanh p { grid-column: 1 / -1; font-size: 14px; color: var(--muc2); }
+.layanh .nut { position: relative; padding: 0 8px; cursor: pointer; }
 .nut.coicon { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; font-size: 14px; }
 
+/* danh sách ảnh tự cuộn để nút Dùng màu này lúc nào cũng thấy */
+@media (min-width: 861px) {
+  .hutmau { grid-template-rows: auto auto auto minmax(90px, 1fr) auto; align-content: stretch; }
+  .hutmau .ketqua { height: min(385px, 40dvh); justify-self: center; }
+  .hutmau .dai { overflow-y: auto; align-content: start; margin: -4px; padding: 4px; }
+}
 @media (max-width: 860px) {
   .app { display: block; padding: 0; }
   header { padding: 14px 14px 12px; }
