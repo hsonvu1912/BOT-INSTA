@@ -42,7 +42,7 @@ node ../sorter.test.js                   # test phía bot
 
 ## Flash sale 24 giờ (Màu Mè)
 
-Báo cáo 11h đề xuất món vào thứ 2, 4, 6 → trạm `discord-relay` gọi `POST /flash-sale` → bot soát kho, vẽ ảnh, gửi vào Discord kèm nút **Duyệt** / **Bỏ qua** → có người duyệt thì đúng **18:30** bot soát kho lần nữa, bỏ món đã bán hoặc vừa đổi, rồi đăng story (không đăng bài). Bot không nhắc sửa giá trong kho: bán được thì nhân viên tự điền giá. 17:30 chưa ai duyệt thì bot nhắc, 18:30 vẫn chưa thì không đăng. Instagram lỗi thì thử lại tới 19:00. Bot chỉ đọc kho, không ghi. Đổi ngày giờ: hằng `SLOT` trong `src/flash-sale.js`, và ngày trong tuần ở báo cáo 11h.
+Báo cáo 11h đề xuất món vào thứ 2, 4, 6 → trạm `discord-relay` gọi `POST /flash-sale` → bot soát kho, vẽ tối đa **3 phương án** story với món khác nhau, gửi vào Discord một ảnh đặt cạnh nhau kèm nút **Đăng phương án 1 / 2 / 3** và **Bỏ qua** → có người chọn thì (đổi lại được tới giờ đăng) đúng **18:30** bot soát kho lần nữa, bỏ món đã bán hoặc vừa đổi, rồi đăng story (không đăng bài). Bot không nhắc sửa giá trong kho: bán được thì nhân viên tự điền giá. 17:30 chưa ai duyệt thì bot nhắc, 18:30 vẫn chưa thì không đăng. Instagram lỗi thì thử lại tới 19:00. Bot chỉ đọc kho, không ghi. Đổi ngày giờ: hằng `SLOT` trong `src/flash-sale.js`, và ngày trong tuần ở báo cáo 11h.
 
 | Biến môi trường | Để làm gì |
 |---|---|

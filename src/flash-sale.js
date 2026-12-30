@@ -2,8 +2,8 @@
  * flash-sale — story FLASH SALE 24 GIỜ của Màu Mè, có người duyệt trước, đăng 18:30 thứ 2, 4, 6 (26/12/2026).
  * Chỉ đăng story, không đăng bài (user chốt 26/12).
  *
- *   báo cáo 11h (thứ 2, 4, 6) → trạm chuyển tin POST /flash-sale → bot dựng ảnh, gửi vào Discord kèm nút Duyệt / Bỏ qua
- *   → có người bấm Duyệt → 18:30 soát kho lần nữa → đăng story.
+ *   báo cáo 11h (thứ 2, 4, 6) → trạm chuyển tin POST /flash-sale → bot dựng tối đa 3 phương án story, gửi vào Discord kèm nút
+ *   → có người chọn một phương án (đổi lại được tới 18:30) → 18:30 soát kho lần nữa → đăng story.
  *
  * NGUYÊN TẮC
  *  - Không ai duyệt trước 18:30 thì không có gì lên Instagram.
@@ -108,8 +108,9 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
 
   /* ===== Dựng ảnh ===== */
   /** Soát kho, lấy ảnh. Trả { items, dropped }: món không đăng được nằm ở dropped kèm lý do. */
-  async function gather(proposal) {
-    const { ok, dropped } = D.matchStock(proposal, await retry(() => D.loadStock(sheets, stockSheetId)));
+  const loadStock = () => retry(() => D.loadStock(sheets, stockSheetId));
+  async function gather(proposal, stock) {
+    const { ok, dropped } = D.matchStock(proposal, stock || (await loadStock()));
     const items = [];
     for (const it of ok) {
       const cover = await retry(() => D.findCover(drive, it.skus));
@@ -123,19 +124,52 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     return { items, dropped };
   }
 
-  const ledger = (items) => JSON.stringify(items.map(({ sku, was, sale, mark }) => ({ sku, was, sale, mark })));
+  /**
+   * Dựng mọi phương án, lần lượt từng cái cho đỡ tốn RAM. Trả [{ no, items, dropped, story }], no đếm từ 1 và giữ nguyên
+   * kể cả khi phương án đứng trước đã hết món. Phương án không còn món nào thì story = null.
+   */
+  async function build(options, until) {
+    const stock = await loadStock(), out = [];
+    for (const [i, wanted] of options.entries()) {
+      const { items, dropped } = await gather(wanted, stock);
+      const story = items.length ? await I().renderStory(items, until) : null;
+      out.push({ no: i + 1, items: items.map(({ photo, ...x }) => x), dropped, story });
+    }
+    return out;
+  }
+
+  const slim = (items) => items.map(({ sku, was, sale, mark }) => ({ sku, was, sale, mark }));
+  /** Cột "mon": đang chờ hoặc đã chọn thì { chon, pa: [[món], …] }; đăng xong, hoặc sổ kiểu cũ, thì chỉ là [món] */
+  const ledger = (chon, pa) => JSON.stringify({ chon, pa: pa.map(slim) });
+  const readMon = (row) => { const m = JSON.parse(row.mon || "[]"); return Array.isArray(m) ? { chon: 1, pa: [m] } : m; };
   const button = (style, label, act, id) => ({ type: 2, style, label, custom_id: `${PREFIX}${act}:${id}` });
-  const buttons = (id, approved) => [{ type: 1, components: approved ? [button(2, "Không đăng nữa", "bo", id)] : [button(3, "Duyệt", "duyet", id), button(2, "Bỏ qua", "bo", id)] }];
+  /** nos = số các phương án còn đăng được, chosen = số đang được chọn */
+  const buttons = (id, nos, chosen) => [{ type: 1, components: [
+    ...nos.filter((n) => n !== chosen).map((n) => button(chosen ? 2 : 3, nos.length === 1 ? "Duyệt" : `${chosen ? "Đổi sang" : "Đăng"} phương án ${n}`, `duyet${n}`, id)),
+    button(chosen ? 4 : 2, chosen ? "Không đăng nữa" : "Bỏ qua", "bo", id),
+  ] }];
+  const buttonsOf = (row) => { const { chon, pa } = readMon(row); return buttons(row.id, pa.map((x, i) => (x.length ? i + 1 : 0)).filter(Boolean), row.trang_thai === S.APPROVED ? chon : 0); };
   const droppedText = (list) => list.map((x) => `• ${x.title || x.sku}: ${x.why}`).join("\n");
   const leftOut = (list) => (list.length ? `\n\nKhông đưa vào story:\n${droppedText(list)}` : "");
   const storyFile = (story) => ({ files: [{ attachment: story, name: "story.jpg" }] });
-  /** Tin xem trước. by = người đã duyệt, chưa có thì tin đang chờ duyệt. */
-  function card(id, slot, items, dropped, by) {
-    const head = by ? `⚡ **Flash sale ${shop.name}: ${by} đã duyệt**\nBot tự đăng story này lúc **${slotText(slot)}**.`
-      : `⚡ **Flash sale ${shop.name}: chờ duyệt**\nBấm **Duyệt** thì bot tự đăng story này lúc **${slotText(slot)}**. Tới giờ đó chưa ai duyệt thì không đăng.`;
-    const top = `${head}\n\nThông tin món, để trả lời khách:`, tail = leftOut(dropped);
-    const info = D.infoOf(items).split("\n").map((l) => `> ${l}`).join("\n"), room = 1990 - top.length - tail.length - 1;
-    return { content: `${top}\n${info.length > room ? `${info.slice(0, room - 1)}…` : info}${tail}`.slice(0, 2000), components: buttons(id, !!by), allowedMentions: { parse: [] } };
+  const quote = (s) => s.split("\n").map((l) => `> ${l}`).join("\n");
+  const fit = (top, info, tail) => { const room = 1990 - top.length - tail.length - 1; return `${top}\n${info.length > room ? `${info.slice(0, room - 1)}…` : info}${tail}`.slice(0, 2000); };
+
+  /** Tin xem trước, chờ người chọn */
+  async function waitCard(id, slot, built) {
+    const live = built.filter((o) => o.story), many = live.length > 1, at = `**${slotText(slot)}**`;
+    const top = many
+      ? `⚡ **Flash sale ${shop.name}: chọn 1 trong ${live.length} phương án**\nBấm phương án nào thì bot tự đăng story đó lúc ${at}. Tới giờ đó chưa ai chọn thì không đăng.\n`
+      : `⚡ **Flash sale ${shop.name}: chờ duyệt**\nBấm **Duyệt** thì bot tự đăng story này lúc ${at}. Tới giờ đó chưa ai duyệt thì không đăng.\n\nThông tin món, để trả lời khách:`;
+    const info = many ? live.map((o) => `**Phương án ${o.no}**\n${quote(D.briefOf(o.items))}`).join("\n") : quote(D.infoOf(live[0].items));
+    return { content: fit(top, info, leftOut(built.flatMap((o) => o.dropped))), components: buttons(id, live.map((o) => o.no)), allowedMentions: { parse: [] }, ...storyFile(many ? await I().renderSheet(live) : live[0].story) };
+  }
+  /** Tin sau khi đã chọn: giữ nguyên ảnh xem trước để còn đổi ý */
+  function approvedCard(row, slot, items, dropped, by) {
+    const { chon, pa } = readMon(row), many = pa.filter((x) => x.length).length > 1;
+    const head = many ? `⚡ **Flash sale ${shop.name}: ${by} đã chọn phương án ${chon}**\nBot tự đăng phương án ${chon} lúc **${slotText(slot)}**. Trước giờ đó vẫn đổi được.`
+      : `⚡ **Flash sale ${shop.name}: ${by} đã duyệt**\nBot tự đăng story này lúc **${slotText(slot)}**.`;
+    return { content: fit(`${head}\n\nThông tin món, để trả lời khách:`, quote(D.infoOf(items)), leftOut(dropped)), components: buttonsOf(row), allowedMentions: { parse: [] } };
   }
 
   async function closeMessage(row, note) {
@@ -146,8 +180,8 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
 
   /* ===== Nhận đề xuất ===== */
   async function receive({ id, text }) {
-    const proposal = D.parseProposal(text);
-    if (!proposal.length) return log(`${id}: không có món Màu Mè nào trong đề xuất`);
+    const options = D.parseOptions(text);
+    if (!options.length) return log(`${id}: không có món Màu Mè nào trong đề xuất`);
     const rows = await retry(() => book.all());
     if (rows.some((r) => r.id === id)) return log(`${id}: đã nhận rồi`);
     const slot = nextSlot(T.now()), until = slot.plus({ hours: 24 });
@@ -155,22 +189,22 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     if (taken) return log(`${id}: bỏ, đợt ${slotText(slot)} đã có ${taken.id} (${taken.trang_thai})`);
 
     const ch = await channel();
-    let story, items, dropped;
+    let built, preview;
     try {
-      ({ items, dropped } = await gather(proposal));
-      if (!items.length) return void (await tell(ch, `⚡ Flash sale ${shop.name}: hôm nay không món nào đăng được.\n${droppedText(dropped)}`));
-      story = await I().renderStory(items, until);
+      built = await build(options, until);
+      if (!built.some((o) => o.story)) return void (await tell(ch, `⚡ Flash sale ${shop.name}: hôm nay không món nào đăng được.\n${droppedText(built.flatMap((o) => o.dropped))}`.slice(0, 2000)));
+      preview = await waitCard(id, slot, built);
     } catch (e) {
       console.error(`[FLASH] dựng ảnh lỗi: ${short(e)}`);
       return void (await tell(ch, `⚡ Flash sale ${shop.name}: chưa dựng được ảnh, chưa đăng gì. Lỗi: ${short(e)}`).catch(() => {}));
     }
     // Đề xuất cũ chưa ai bấm thì khép lại, tránh hai tin cùng còn nút
     for (const r of rows.filter((x) => x.trang_thai === S.WAIT)) { await book.set(r, { trang_thai: S.REPLACED }); await closeMessage(r, "⚡ Đề xuất này đã thay bằng bản mới hơn, chưa đăng gì."); }
-    await book.add({ id, tao_luc: T.now().toISO(), trang_thai: S.WAIT, mon: ledger(items), kenh: ch.id || channelId(), het_luc: until.toISO() });
+    await book.add({ id, tao_luc: T.now().toISO(), trang_thai: S.WAIT, mon: ledger(0, built.map((o) => o.items)), kenh: ch.id || channelId(), het_luc: until.toISO() });
     try {
-      const m = await ch.send({ ...card(id, slot, items, dropped), ...storyFile(story) });
+      const m = await ch.send(preview);
       const row = await book.find(id); if (row) await book.set(row, { tin_nhan: m.id });
-      log(`${id}: đã gửi xem trước ${items.length} món, hẹn ${slotText(slot)}`);
+      log(`${id}: đã gửi xem trước ${built.filter((o) => o.story).length} phương án, hẹn ${slotText(slot)}`);
     } catch (e) {
       const row = await book.find(id).catch(() => null); if (row) await book.set(row, { trang_thai: S.FAILED, ghi_chu: short(e) }).catch(() => {});
       throw e;
@@ -198,9 +232,9 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
 
   /* ===== Duyệt ===== */
   async function onButton(interaction) {
-    const m = /^flash:(duyet|bo):(.+)$/.exec(interaction.customId || "");
+    const m = /^flash:(duyet|bo)(\d?):(.+)$/.exec(interaction.customId || "");
     if (!m) return;
-    const [, act, id] = m;
+    const [, act, num, id] = m, no = Number(num) || 1; // nút kiểu cũ không có số: phương án 1
     // Discord chỉ nhận MỘT lần trả lời cho mỗi lượt bấm: hai bản bot cùng chạy lúc cập nhật thì bản chậm dừng ở đây
     try { await interaction.deferUpdate(); } catch { return; }
     const say = (content) => interaction.followUp({ content, allowedMentions: { parse: [] } }).catch((e) => log(`không gửi được tin: ${short(e)}`));
@@ -217,40 +251,43 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
         await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by });
         return await edit({ content: `⚡ Flash sale ${shop.name}: ${by} đã bỏ qua, không đăng gì.`, components: [] });
       }
-      if (row.trang_thai !== S.WAIT) { if (row.trang_thai !== S.APPROVED) await edit({ components: [] }); return await say(`Đề xuất này đang ở trạng thái "${row.trang_thai}".`); }
+      if (![S.WAIT, S.APPROVED].includes(row.trang_thai)) { await edit({ components: [] }); return await say(`Đề xuất này đang ở trạng thái "${row.trang_thai}".`); }
+      const { chon, pa } = readMon(row);
+      if (!pa[no - 1]?.length) return await say(`Không có phương án ${no} trong đề xuất này.`);
+      if (row.trang_thai === S.APPROVED && chon === no) return await say(pa.length > 1 ? `Phương án ${no} đang được chọn rồi.` : `Đề xuất này đang ở trạng thái "${row.trang_thai}".`);
       if (T.now() >= slotOf(row)) return await say(`Đã qua giờ đăng ${slotText(slotOf(row))} nên đợt này không đăng nữa.`);
       await edit({ components: [] });
-      await approve(row, by, { say, show: (o) => interaction.editReply(o) });
+      await approve(row, no, by, { say, show: (o) => interaction.editReply(o) });
     } catch (e) {
       console.error(`[FLASH] ${id}: ${short(e)}`);
-      if (row?.trang_thai === S.WAIT) await edit({ components: buttons(id) });
+      if ([S.WAIT, S.APPROVED].includes(row?.trang_thai)) await edit({ components: buttonsOf(row) });
       await say(`❌ Bot chưa làm được, chưa có gì thay đổi. Lỗi: ${short(e)}\nBấm lại để thử lần nữa.`);
     } finally { busy.delete(id); }
   }
 
-  /** So với sổ: món còn đúng như bản đã xem nằm ở good, món đã bán hoặc vừa đổi nằm ở out kèm lý do */
-  async function check(row) {
-    const wanted = JSON.parse(row.mon), { items, dropped } = await gather(wanted);
+  /** So phương án đã chọn với sổ: món còn đúng như bản đã xem nằm ở good, món đã bán hoặc vừa đổi nằm ở out kèm lý do */
+  async function check(row, no) {
+    const { chon, pa } = readMon(row), wanted = pa[(no || chon) - 1], { items, dropped } = await gather(wanted);
     const good = items.filter((x) => wanted.some((w) => w.mark === x.mark));
     return { items, dropped, good, out: [...dropped, ...items.filter((x) => !good.includes(x)).map((x) => ({ sku: x.sku, title: D.titleOf(x), why: "giá, thông tin hoặc ảnh vừa đổi" }))] };
   }
 
-  async function approve(row, by, { say, show }) {
-    const slot = slotOf(row), { items, dropped, out } = await check(row);
-    if (!items.length) {
-      await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by, ghi_chu: "hết món" });
-      return say(`Không còn món nào đăng được nên đợt này bỏ:\n${droppedText(dropped)}`);
-    }
-    if (out.length) { // khác với bản đã xem ⇒ phải xem lại
-      const story = await I().renderStory(items, untilOf(row));
+  async function approve(row, no, by, { say, show }) {
+    const slot = slotOf(row), { pa } = readMon(row), { items, dropped, out } = await check(row, no);
+    if (out.length) { // khác với bản đã xem ⇒ dựng lại cả bộ, phải xem lại
+      const built = await build(pa, untilOf(row));
+      if (!built.some((o) => o.story)) {
+        await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by, ghi_chu: "hết món" });
+        return say(`Không còn món nào đăng được nên đợt này bỏ:\n${droppedText(built.flatMap((o) => o.dropped))}`.slice(0, 2000));
+      }
       // Hiện bản mới TRƯỚC, ghi sổ SAU: Discord hỏng thì sổ vẫn giữ dấu cũ, lần bấm sau vẫn phải xem lại
-      await show({ ...card(row.id, slot, items, dropped), ...storyFile(story), attachments: [] });
-      await book.set(row, { mon: ledger(items) });
-      return say(`Chưa duyệt, vì có món vừa thay đổi:\n${droppedText(out)}\nBản mới ở trên, xem rồi bấm **Duyệt** lại.`);
+      await show({ ...(await waitCard(row.id, slot, built)), attachments: [] });
+      await book.set(row, { trang_thai: S.WAIT, mon: ledger(0, built.map((o) => o.items)) });
+      return say(`Chưa duyệt, vì có món vừa thay đổi:\n${droppedText(out)}\nBản mới ở trên, xem rồi bấm chọn lại.`);
     }
-    await book.set(row, { trang_thai: S.APPROVED, nguoi_bam: by, ghi_chu: "" });
-    log(`${row.id}: ${by} đã duyệt, hẹn ${slotText(slot)}`);
-    await show(card(row.id, slot, items, dropped, by)).catch((e) => { log(`không sửa được tin: ${short(e)}`); return say(`✅ Đã duyệt. Bot tự đăng story lúc ${slotText(slot)}.`); });
+    await book.set(row, { trang_thai: S.APPROVED, mon: ledger(no, pa), nguoi_bam: by, ghi_chu: "" });
+    log(`${row.id}: ${by} đã chọn phương án ${no}, hẹn ${slotText(slot)}`);
+    await show(approvedCard(row, slot, items, dropped, by)).catch((e) => { log(`không sửa được tin: ${short(e)}`); return say(`✅ Đã duyệt${pa.length > 1 ? ` phương án ${no}` : ""}. Bot tự đăng story lúc ${slotText(slot)}.`); });
   }
 
   /* ===== Đăng ===== */
@@ -313,9 +350,10 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     }
     // Từ đây story ĐÃ lên: mọi lỗi phía sau chỉ được báo, không được quay lại bước đăng
     failed.delete(row.id);
-    const saved = await retry(() => book.set(row, { trang_thai: S.POSTED, mon: ledger(good), ghi_chu: `story ${mediaId}` })).then(() => true, () => false);
+    const { chon, pa } = readMon(row), which = pa.filter((x) => x.length).length > 1 ? ` phương án ${chon}` : "";
+    const saved = await retry(() => book.set(row, { trang_thai: S.POSTED, mon: JSON.stringify(slim(good)), ghi_chu: `story ${mediaId}` })).then(() => true, () => false);
     log(`${row.id}: đã đăng story ${mediaId}`);
-    await closeMessage(row, `⚡ Flash sale ${shop.name}: ${row.nguoi_bam} đã duyệt, story đã đăng, ${D.untilText(until)}.`);
+    await closeMessage(row, `⚡ Flash sale ${shop.name}: ${row.nguoi_bam} đã duyệt${which}, story đã đăng, ${D.untilText(until)}.`);
     const lines = [`✅ Story flash sale ${shop.name} đã lên Instagram, ${D.untilText(until)}.${leftOut(out)}`];
     if (test) lines.push("Đây là bản đăng thử.");
     if (!saved) lines.push(`\n⚠️ Bot chưa ghi được sổ. Sửa giúp tab ${tab} dòng ${row.rowNum}: trạng thái thành "${S.POSTED}".`);
@@ -339,7 +377,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       await closeMessage(row, `⚡ Flash sale ${shop.name}: tới ${slotText(slotOf(row))} chưa ai duyệt nên không đăng.`);
     } else if (st === S.WAIT && row.het_luc && !row.ghi_chu && now >= slotOf(row).minus({ minutes: REMIND_MIN }) && DateTime.fromISO(row.tao_luc) < slotOf(row).minus({ minutes: REMIND_MIN })) {
       await book.set(row, { ghi_chu: "đã nhắc" });
-      await tell(await channel(row.kenh), `⏰ Story flash sale ${slotText(slotOf(row))} chưa ai duyệt. Muốn đăng thì bấm **Duyệt** ở tin xem trước.`, row.tin_nhan ? { reply: { messageReference: row.tin_nhan, failIfNotExists: false } } : {});
+      await tell(await channel(row.kenh), `⏰ Story flash sale ${slotText(slotOf(row))} chưa ai duyệt. Muốn đăng thì bấm chọn ở tin xem trước.`, row.tin_nhan ? { reply: { messageReference: row.tin_nhan, failIfNotExists: false } } : {});
     }
   }
   async function sweep() {
