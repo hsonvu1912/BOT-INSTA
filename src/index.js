@@ -17,6 +17,7 @@ const { isVideoName, defaultOrder, orderedMedia, parsePlan } = require("./plan")
 const { createSorter, sorterUrl, PREFIX: SORTER_PREFIX } = require("./sorter");
 const renderStore = require("./render-store");
 const { createFlashSale, PREFIX: FLASH_PREFIX, PATH: FLASH_PATH } = require("./flash-sale");
+const { createBaiChuDe, PATH: CHUDE_PATH } = require("./bai-chu-de");
 
 const {
   parseFolderIdFromUrl, getFolderName, deriveSkuFromFolderName,
@@ -1127,6 +1128,9 @@ async function main() {
     shop: SHOP[flashShop], test: flashShop !== "MAUME", isPaused: () => isShopPaused(flashShop),
   });
 
+  // Bài theo chủ đề (3 kênh): tắt hẳn khi chưa đặt BAI_CHU_DE_TOKEN + BAI_CHU_DE_URL. Không đụng QUEUE.
+  const baiChuDe = createBaiChuDe({ sheets, queueSheetId: QUEUE_SHEET_ID, shop: SHOP.MAUME, isPaused: () => isShopPaused("MAUME") });
+
   // ===== Discord connection monitoring =====
   client.on("warn", (msg) => console.warn("[DISCORD_WARN]", msg));
   client.on("error", (err) => console.error("[DISCORD_ERROR]", err.message));
@@ -1158,6 +1162,7 @@ async function main() {
     registerTestTokenCommand(client);
     webDeploy.init({ client });
     flashSale.init();
+    baiChuDe.init();
 
     if (!global.__MEDIA_PROXY_STARTED__) {
       global.__MEDIA_PROXY_STARTED__ = true;
@@ -1181,6 +1186,7 @@ async function main() {
             return await sorter.handle(req, res, u);
           }
           if (u.pathname === FLASH_PATH) return await flashSale.handle(req, res);
+          if (u.pathname === CHUDE_PATH || u.pathname.startsWith(`${CHUDE_PATH}/`)) return await baiChuDe.handle(req, res, u);
         } catch (e) {
           console.error("[HTTP] dispatcher error:", e.message);
         }
