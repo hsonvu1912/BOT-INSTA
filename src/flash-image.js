@@ -128,4 +128,19 @@ async function renderStory(items, until, scale = 1) {
   return jpeg(cv);
 }
 
-module.exports = { prepare, renderStory, loadFonts, spanOf };
+/** Ảnh xem trước: các story đứng cạnh nhau, có số phương án ở trên. Chỉ để chọn, không đăng ảnh này. */
+async function renderSheet(list) {
+  await loadFonts();
+  const w = 720, h = 1280, gap = 40, head = 110;
+  const cv = createCanvas(gap + list.length * (w + gap), head + h + gap), c = cv.getContext("2d");
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  c.fillStyle = "#ffffff"; c.fillRect(0, 0, cv.width, cv.height);
+  for (const [i, { no, story }] of list.entries()) {
+    const x = gap + i * (w + gap);
+    text(c, `Phương án ${no}`, x, 76, 52, { font: "B" });
+    c.drawImage(await loadImage(story), x, head, w, h);
+  }
+  return jpeg(cv);
+}
+
+module.exports = { prepare, renderStory, renderSheet, loadFonts, spanOf };

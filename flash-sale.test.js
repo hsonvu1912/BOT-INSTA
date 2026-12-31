@@ -19,7 +19,7 @@ fake("poster-cut.js", { getCut: async () => { throw new Error("không có"); } }
 fake("render-store.js", { write: async () => {} });
 fake("drive.js", { driveDirectDownloadUrl: (id) => `https://ig-media/${id}` });
 let renders = 0;
-fake("flash-image.js", { prepare: async () => ({ ratio: 1.25, span: [0, 1] }), renderStory: async (i, u) => Buffer.from(`story${++renders}${u.toISO()}`) });
+fake("flash-image.js", { prepare: async () => ({ ratio: 1.25, span: [0, 1] }), renderStory: async (i, u) => Buffer.from(`story${++renders}${u.toISO()}`), renderSheet: async (l) => Buffer.from(`sheet:${l.map((o) => o.no).join(",")}`) });
 const { createFlashSale, S, surelyNotPosted, nextSlot, waitMs, slotText } = require("./src/flash-sale");
 const D = require("./src/flash-data");
 
@@ -220,6 +220,44 @@ test("thông tin món: kích thước, tình trạng, tab kho kiểu cũ", () =>
   assert.equal(D.describe({ category: "Đèn bàn", material: "Nhựa", size: "90 x 90 x 360mm", condition: "Như ảnh, không kèm pin (AA 1,2v)" }), "Đèn bàn nhựa, 90 x 90 x 360mm. Không kèm pin (AA 1,2v).");
   const r = Array(24).fill(""); r[2] = "Còn hàng"; r[4] = "Byon Carafe\n\nChất liệu: Thủy tinh\n\nPhân Loại: Cốc và Bình\n\nTình trạng: Như ảnh\n\nKích thước: 10mm"; r[11] = "BY1"; r[23] = "1.100.000";
   assert.deepEqual(D.parseTab([["Ngày"], r])[0], { sku: "BY1", stock: "Còn hàng", price: 1100000, salePrice: 0, brand: "", name: "Byon Carafe", size: "10mm", category: "Cốc và Bình", condition: "Như ảnh", material: "Thủy tinh" });
+});
+
+/* ===== Ba phương án ===== */
+const mon = (ten, ma) => `**${ten}**\n~~1.000.000đ~~ → **600.000đ** (giảm 40%)\nNằm kho 200 ngày · ${ma}`;
+const TEXT3 = [1, 2, 3].map((n) => `**Phương án ${n}**\n\n${mon(`A${n}`, `A${n}`)}\n\n${mon(`B${n}`, `B${n}`)}`).join("\n\n") + "\n\n**CH-1** (Burger)\n~~900.000đ~~ → **500.000đ** (giảm 44%)\nNằm kho 200 ngày\n\n**14 ngày qua:** đề xuất 6 món";
+const world3 = async () => { const w = world(); w.stock = [1, 2, 3].flatMap((n) => ["A", "B"].map((c) => kho(`${c}${n}`, "Còn hàng", "Hãng", `Món dài ${c}${n}`, "1.000.000"))); await w.f.receive({ id: "a1", text: TEXT3 }); return w; };
+const nut = (w) => w.sent[0].components[0]?.components.map((b) => b.label);
+const daDang = (w) => JSON.parse(w.tab[1][3]).map((x) => x.sku);
+test("ba phương án: đọc đúng nhóm, gửi một tin có ba nút chọn, chưa đăng gì", async () => {
+  assert.deepEqual(D.parseOptions(TEXT3).map((o) => o.map((x) => x.sku)), [["A1", "B1"], ["A2", "B2"], ["A3", "B3"]]); assert.equal(D.parseOptions(TEXT).length, 1); assert.deepEqual(D.parseOptions("không có"), []);
+  const w = await world3(); assert.equal(w.sent.length, 1); assert.deepEqual(nut(w), ["Đăng phương án 1", "Đăng phương án 2", "Đăng phương án 3", "Bỏ qua"]);
+  assert.equal(String(w.sent[0].files[0].attachment), "sheet:1,2,3"); for (const m of ["A1", "B2", "B3"]) assert.ok(w.sent[0].content.includes(`Món dài ${m}: 600.000đ`)); assert.equal(w.state(), S.WAIT); assert.deepEqual(posted(), []);
+  w.at("18:30"); await w.f.sweep(); assert.equal(w.state(), S.SKIPPED); assert.deepEqual(posted(), []);
+});
+test("chọn phương án nào thì đăng đúng phương án đó, một lần", async () => {
+  for (const n of [1, 2, 3]) {
+    const w = await world3(); await w.press(`duyet${n}`, "a1"); assert.equal(w.state(), S.APPROVED); assert.ok(w.sent[0].content.includes(`son đã chọn phương án ${n}`)); assert.equal(nut(w).length, 3); assert.ok(!nut(w).some((x) => x.includes(`phương án ${n}`)));
+    w.at("18:30"); await w.f.sweep(); await w.f.sweep(); assert.equal(posted().length, 1); assert.deepEqual(daDang(w), [`A${n}`, `B${n}`]); assert.ok(w.sent[0].content.includes(`phương án ${n}`)); assert.deepEqual(w.sent[0].components, []);
+  }
+});
+test("chọn rồi đổi sang phương án khác, hoặc bỏ", async () => {
+  const w = await world3(); await w.press("duyet1", "a1"); assert.ok((await w.press("duyet1", "a1")).includes("đang được chọn")); await w.press("duyet3", "a1"); assert.ok(w.sent[0].content.includes("phương án 3")); w.at("18:30"); await w.f.sweep(); assert.equal(posted().length, 1); assert.deepEqual(daDang(w), ["A3", "B3"]);
+  const v = await world3(); await v.press("duyet2", "a1"); await v.press("bo", "a1"); v.at("18:30"); await v.f.sweep(); assert.deepEqual(posted(), []);
+  assert.ok((await (await world3()).press("duyet7", "a1")).includes("Không có phương án 7"));
+});
+test("phương án đã chọn có món vừa bán: dựng lại, chọn lại; phương án khác đổi thì không ảnh hưởng", async () => {
+  const w = await world3(); w.stock[2][2] = "Hết hàng"; await w.press("duyet1", "a1"); assert.equal(w.state(), S.APPROVED);
+  assert.ok((await w.press("duyet2", "a1")).includes("Chưa duyệt")); assert.equal(w.state(), S.WAIT); assert.equal(nut(w).length, 4); await w.press("duyet2", "a1"); w.at("18:30"); await w.f.sweep(); assert.deepEqual(daDang(w), ["B2"]);
+  const v = await world3(); v.stock[2][2] = v.stock[3][2] = "Hết hàng"; await v.press("duyet2", "a1"); assert.deepEqual(nut(v), ["Đăng phương án 1", "Đăng phương án 3", "Bỏ qua"]); await v.press("duyet3", "a1"); v.at("18:30"); await v.f.sweep(); assert.deepEqual(daDang(v), ["A3", "B3"]);
+});
+test("đổi phương án mà Discord hỏng: giữ nguyên lựa chọn cũ", async () => {
+  const w = await world3(); await w.press("duyet1", "a1"); w.stock[2][2] = "Hết hàng"; w.noEdit = true; await w.press("duyet2", "a1"); assert.equal(w.state(), S.APPROVED); w.at("18:30"); await w.f.sweep(); assert.deepEqual(daDang(w), ["A1", "B1"]);
+});
+test("sổ và nút kiểu cũ (một phương án) vẫn chạy sau khi cập nhật bot", async () => {
+  for (const st of [S.WAIT, S.APPROVED]) {
+    const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.tab[1][3] = JSON.stringify(JSON.parse(w.tab[1][3]).pa[0]); w.tab[1][2] = st;
+    if (st === S.WAIT) await w.press("duyet", "a1"); w.at("18:30"); await w.f.sweep(); assert.equal(posted().length, 1); assert.equal(daDang(w).length, 2);
+  }
 });
 
 (async () => {

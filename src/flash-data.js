@@ -10,7 +10,8 @@ const money = (s) => Number(String(s ?? "").replace(/\D/g, "")) || 0;
 const vnd = (n) => `${String(n).replace(/\B(?=(\d{3})+$)/g, ".")}đ`;
 const skuKey = (s) => tidy(s).toUpperCase();
 
-const MAX_ITEMS = 3;
+const MAX_ITEMS = 3; // số món trong một story
+const MAX_OPTIONS = 3; // số phương án mỗi kỳ
 const SKU = /^[\p{L}\p{M}\p{N}\u200e '._*()\/+-]{1,60}$/u; // mã món trong kho; chữ lạ (@, <, >, `…) thì bỏ
 
 /**
@@ -122,4 +123,12 @@ function infoOf(items) {
   return items.map((x) => `${titleOf(x)}: ${vnd(x.sale)} (${x.price && x.price !== x.was ? "giá đang bán" : "giá gốc"} ${vnd(x.was)})\n${describe(x)}`.trim()).join("\n\n");
 }
 
-module.exports = { parseProposal, parseTab, loadStock, matchStock, findCover, download, infoOf, describe, sizeText, titleOf, untilText, vnd, IN_STOCK };
+/** Báo cáo chia món thành các phương án, mỗi phương án mở đầu bằng khối "**Phương án N**". Không chia thì là một phương án. */
+function parseOptions(text) {
+  const parts = nfc(text).split(/^\*\*Phương án \d+\*\*$/m);
+  return (parts.length > 1 ? parts.slice(1) : parts).map(parseProposal).filter((x) => x.length).slice(0, MAX_OPTIONS);
+}
+/** Một dòng cho mỗi món, để so các phương án với nhau */
+const briefOf = (items) => items.map((x) => `${titleOf(x)}: ${vnd(x.sale)} (từ ${vnd(x.was)})`).join("\n");
+
+module.exports = { parseProposal, parseOptions, briefOf, parseTab, loadStock, matchStock, findCover, download, infoOf, describe, sizeText, titleOf, untilText, vnd, IN_STOCK };
