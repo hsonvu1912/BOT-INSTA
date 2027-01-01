@@ -94,9 +94,9 @@ function createBaiViet({ client, sheets, drive, queueSheetId, stockSheetId, khoD
 
   /* ===== Cửa vào ===== */
   async function nhan(b) {
-    const chu = typeof b.chu === "string" ? b.chu.trim().slice(0, 5000) : "";
+    const chu = Object.fromEntries(["viet", "anh"].map((k) => [k, typeof b.chu?.[k] === "string" ? b.chu[k].trim().slice(0, 5000) : ""]));
     const vat = (x) => (x && typeof x === "object" ? x : {}), ma = vat(b.ma), mang = vat(b.mang); // { số ảnh: mã Drive }, { m1: [link, tác giả, giấy phép] }
-    if (!ID.test(b.id || "") || !b.sku || !b.t || !chu || !Array.isArray(b.bo) || !b.bo.length || b.bo.length > 20) throw LOI(400, "Thiếu thông tin bài.");
+    if (!ID.test(b.id || "") || !b.sku || !b.t || !chu.viet || !Array.isArray(b.bo) || !b.bo.length || b.bo.length > 20) throw LOI(400, "Thiếu thông tin bài.");
     if (!(await retry(() => book.tim(b.id)))) {
       const du = JSON.stringify({ t: String(b.t).slice(0, 200), bo: b.bo, ma, mang, chu, kenhDiscord: /^\d{15,22}$/.test(b.kenhDiscord || "") ? b.kenhDiscord : "" });
       if (du.length > 45000) throw LOI(413, "Dài quá."); // một ô Google Sheet chứa tối đa 50.000 ký tự

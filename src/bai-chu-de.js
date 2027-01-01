@@ -76,7 +76,9 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
   const goi = async (duong, than) => (await axios({ url: env("BAI_CHU_DE_URL").replace(/\/$/, "") + duong, method: than ? "POST" : "GET", data: than, headers: { authorization: `Bearer ${env("BAI_CHU_DE_TOKEN")}` }, timeout: 240 * 1000, ...(than ? {} : { responseType: "arraybuffer", maxContentLength: 9e6 }) })).data;
   const rieng = (row) => !!nguon && nguon.la(row.ma); // bài giới thiệu món: ảnh, soát kho, báo tin đều do bot tự lo, không qua công cụ
   const bao = (row, loai, tin) => retry(() => (rieng(row) ? nguon.ketQua(row, loai, tin, tomTat(row)) : goi("/bot/ket-qua", { id: row.id, loai, tin, kenh: loai === "xong" ? tomTat(row) : {} }))).catch((e) => log(`${row.id}: không báo được kết quả: ${short(e)}`));
-  const phanThreads = (row) => (rieng(row) ? tachThreads(row.caption) : [row.caption]), cauCua = (row, k) => (k === "threads" ? phanThreads(row)[0] : row.caption);
+  // bài giới thiệu món cất { viet, anh }: Threads chỉ lấy tiếng Việt và tách ra, hai kênh kia đăng cả hai thứ tiếng
+  const phanThreads = (row) => (rieng(row) ? tachThreads(JSON.parse(row.caption).viet) : [row.caption]);
+  const cauCua = (row, k) => { if (k === "threads") return phanThreads(row)[0]; if (!rieng(row)) return row.caption; const { viet, anh } = JSON.parse(row.caption); return anh ? `${viet}\n\n${anh}` : viet; };
 
   const noiKenh = (v) => ({ cho: "Chờ đăng", dang: "Đang đăng", ok: "Đã đăng", hong: `Chưa lên được: ${v.tin}`, bo: `Không đăng được: ${v.tin}`, khongro: `Không rõ đã lên chưa, mở kênh xem giúp. ${v.tin || ""}`.trim() })[v.t] || "Chờ đăng";
   const tomTat = (row) => Object.fromEntries(row.kn.map((k) => [k, { link: row[k].t === "ok" ? row[k].link : "", tin: noiKenh(row[k]) }]));
@@ -104,12 +106,12 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
     return ghiLich(b, { kn, gio, so, cau });
   }
   async function nhanRieng(b) {
-    const kn = KENH.filter((k) => Array.isArray(b.kenh) && b.kenh.includes(k)), gio = doc(b.gio), cau = typeof b.chu === "string" ? b.chu.normalize("NFC").trim() : "";
+    const kn = KENH.filter((k) => Array.isArray(b.kenh) && b.kenh.includes(k)), gio = doc(b.gio), [viet, anh] = ["viet", "anh"].map((k) => (typeof b.chu?.[k] === "string" ? b.chu[k].normalize("NFC").trim() : "")), dai = viet.length + (anh && anh.length + 2);
     if (!/^[\w-]{8,60}$/.test(b.id || "") || !/^[\w-]{1,40}$/.test(b.ma || "") || !gio.isValid) throw LOI(400, "Thiếu thông tin bài.");
     if (!kn.length) throw LOI(400, "Chọn ít nhất một kênh.");
-    if (!cau) throw LOI(400, "Bài đang trống chữ."); if (cau.length > DAI) throw LOI(400, `Bài dài ${cau.length} ký tự, tối đa ${DAI}.`);
+    if (!viet) throw LOI(400, "Phần tiếng Việt đang trống."); if (dai > DAI) throw LOI(400, `Bài dài ${dai} ký tự, tối đa ${DAI}.`);
     const n = b.tep?.length; if (!Number.isInteger(n) || n < 1 || n > 20) throw LOI(400, "Số ảnh không đúng.");
-    return ghiLich(b, { kn, gio, so: { ig: n, fb: n, tep: b.tep }, cau });
+    return ghiLich(b, { kn, gio, so: { ig: n, fb: n, tep: b.tep }, cau: JSON.stringify({ viet, anh }) });
   }
   async function ghiLich(b, { kn, gio, so, cau }) {
     const rows = await retry(() => book.all()); if (rows.some((r) => r.id === b.id)) return { ok: true }; // gửi lại cùng một lần chốt thì thôi
