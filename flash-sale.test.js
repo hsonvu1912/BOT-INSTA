@@ -11,13 +11,15 @@ const fake = (f, exports) => { const id = require.resolve(src(f)); require.cache
 const ig = { calls: [], fail: {} };
 const igErr = (status, code) => Object.assign(new Error("ig"), status ? { response: { status, data: { error: { code, message: `lỗi ${code}` } } } } : {});
 fake("ig.js", {
-  igCreateMediaContainerWithRetry: async (p) => { const kind = p.mediaType || "POST"; ig.calls.push(["tao", kind, p]); if (ig.fail[`tao-${kind}`]) throw ig.fail[`tao-${kind}`]; return `c-${kind}`; },
+  igCreateMediaContainerWithRetry: async (p) => { const kind = p.videoUrl ? `VIDEO-${p.mediaType}` : p.mediaType || "POST"; ig.calls.push(["tao", kind, p]); if (ig.fail[`tao-${kind}`]) throw ig.fail[`tao-${kind}`]; return `c-${kind}`; },
   waitUntilFinished: async () => {},
   igPublishWithRetry: async ({ creationId }) => { ig.calls.push(["dang", creationId]); if (ig.wait) await ig.wait; if (ig.fail[`dang-${creationId}`]) throw ig.fail[`dang-${creationId}`]; return "m1"; },
 });
 fake("poster-cut.js", { getCut: async () => { throw new Error("không có"); } });
 fake("render-store.js", { write: async () => {} });
 fake("drive.js", { driveDirectDownloadUrl: (id) => `https://ig-media/${id}` });
+const phim = { fail: null, n: 0 };
+fake("flash-video.js", { renderVideo: async (it, photos, until, load) => { if (phim.fail?.(it)) throw new Error("ffmpeg hỏng"); phim.n++; for (const p of photos) await load(p); return Buffer.from(`video:${it.sku}:${photos.map((p) => p.id)}`); } });
 let renders = 0;
 fake("flash-image.js", { prepare: async () => ({ ratio: 1.25, span: [0, 1] }), renderStory: async (i, u) => Buffer.from(`story${++renders}${u.toISO()}`), renderSheet: async (l) => Buffer.from(`sheet:${l.map((o) => o.no).join(",")}`) });
 const { createFlashSale, S, surelyNotPosted, nextSlot, waitMs, slotText } = require("./src/flash-sale");
@@ -31,8 +33,8 @@ const TEXT = "**Virgil Abloh x Prospect Life Itself 2021**\n~~1.000.000đ~~ → 
 const khongNhacGia = (w) => { for (const m of w.sent) assert.ok(!/cột Y|giá sale|trên kho|trong kho/.test(m.content), m.content); };
 
 function world() {
-  ig.calls.length = 0; ig.fail = {}; ig.wait = null;
-  const w = { stock: [kho("VIĐĨ09042601", "Còn hàng", "Virgil Abloh x Prospect", "Life Itself 2021", "1.000.000"), kho("IKĐÈ14052602", "Còn hàng", "Ikea", "Fryebo 2014", "800.000")], tab: null, sent: [], noPhoto: new Set() };
+  ig.calls.length = 0; ig.fail = {}; ig.wait = null; phim.fail = null;
+  const w = { stock: [kho("VIĐĨ09042601", "Còn hàng", "Virgil Abloh x Prospect", "Life Itself 2021", "1.000.000"), kho("IKĐÈ14052602", "Còn hàng", "Ikea", "Fryebo 2014", "800.000")], tab: null, sent: [], video: [], them: [], noPhoto: new Set() };
   const colOf = (a) => a.charCodeAt(0) - 65;
   const sheets = { spreadsheets: {
     get: async ({ spreadsheetId }) => ({ data: { sheets: (spreadsheetId === "KHO" ? ["THÁNG 12/2026", "TỔNG"] : ["QUEUE", ...(w.tab ? [w.test ? "FLASH_SALE_TEST" : "FLASH_SALE"] : [])]).map((title) => ({ properties: { title } })) } }),
@@ -46,10 +48,10 @@ function world() {
     },
   } };
   const drive = { files: {
-    list: async ({ q }) => { const m = /name='([^']+)'/.exec(q); return { data: { files: m ? (w.noPhoto.has(m[1]) ? [] : [{ id: `f-${m[1]}`, name: m[1] }]) : [{ id: "v", name: "0.mp4" }, { id: "p10", name: "10.jpg" }, { id: "p2", name: "2.jpg" }] } }; },
+    list: async ({ q }) => { const m = /name='([^']+)'/.exec(q); return { data: { files: m ? (w.noPhoto.has(m[1]) ? [] : [{ id: `f-${m[1]}`, name: m[1] }]) : [{ id: "v", name: "0.mp4" }, { id: "p10", name: "10.jpg" }, { id: "p2", name: "2.jpg" }, ...w.them] } }; },
     get: async ({ fileId }) => { w.cover = fileId; return { data: new Uint8Array([w.anh || 1]).buffer }; },
   } };
-  const msg = (o) => { const m = { id: `t${w.sent.length + 1}`, ...(typeof o === "string" ? { content: o } : o), edit: async (p) => Object.assign(m, p), delete: async () => { m.deleted = true; } }; w.sent.push(m); return m; };
+  const msg = (o) => { const m = { id: `t${w.sent.length + 1}`, ...(typeof o === "string" ? { content: o } : o), edit: async (p) => Object.assign(m, p), delete: async () => { m.deleted = true; } }; (/^(🎬|Chưa dựng được video)/.test(m.content) ? w.video : w.sent).push(m); return m; }; // tin video xem trước để riêng
   const channel = { id: "kenh1", send: async (o) => msg(o), messages: { fetch: async (id) => w.sent.find((m) => m.id === id) } };
   w.paused = false;
   w.make = (me) => { const f = createFlashSale({ client: { channels: { fetch: async () => channel } }, sheets, drive, queueSheetId: "Q", stockSheetId: "KHO", shop: { name: "MAUME", igUserId: "u", pageToken: "t" }, isPaused: () => w.paused, test: w.test, ...(me ? { me } : {}) }); f.T.now = () => w.now; f.T.gap = async () => { await w.onGap?.(); }; return f; };
@@ -67,7 +69,8 @@ function world() {
   w.ready = async () => { await w.f.receive({ id: "a1", text: TEXT }); await w.press("duyet", "a1"); w.at("18:30"); };
   return w;
 }
-const posted = () => ig.calls.filter((c) => c[0] === "dang").map((c) => c[1]);
+const dang = (id) => ig.calls.filter((c) => c[0] === "dang" && (c[1] === "c-VIDEO-STORIES") === id).map((c) => c[1]);
+const posted = () => dang(false), postedVideos = () => dang(true);
 const tests = [];
 const test = (n, fn) => tests.push([n, fn]);
 
@@ -182,7 +185,7 @@ test("mỗi đợt một story: đề xuất mới cho đợt đã duyệt thì 
   w.at("11:12", 30); await w.f.receive({ id: "a4", text: TEXT }); assert.equal(w.state(3), S.WAIT); assert.ok(w.last().content.includes("18:30 thứ 4, 30/12"));
 });
 test("hết 24 giờ: chỉ khép sổ, không nhắn gì", async () => {
-  const w = world(); await w.ready(); await w.f.sweep(); const n = w.sent.length; w.at("18:20", 29); await w.f.sweep(); assert.equal(w.sent.length, n);
+  const w = world(); await w.ready(); await w.f.sweep(); w.at("18:31"); await w.f.sweep(); const n = w.sent.length; w.at("18:20", 29); await w.f.sweep(); assert.equal(w.sent.length, n);
   w.at("18:31", 29); const g = w.make(); await g.sweep(); await g.sweep(); assert.equal(w.sent.length, n); assert.equal(w.state(), S.ENDED);
 });
 test("đợt 26/12 đăng kiểu cũ: khép sổ, không nhắn gì", async () => {
@@ -195,7 +198,7 @@ test("bot tắt giữa lúc đăng: bật lại thì báo người, không đăn
 test("đăng thử: sổ riêng", async () => {
   const w = world(); await w.f.receive({ id: "a0", text: TEXT }); assert.equal(w.tabName, "FLASH_SALE");
   const v = world(); v.test = true; v.f = v.make(); await v.ready(); assert.equal(v.tabName, "FLASH_SALE_TEST"); await v.f.sweep(); assert.equal(posted().length, 1); assert.ok(v.last().content.includes("bản đăng thử"));
-  const n = v.sent.length; v.at("18:31", 29); await v.f.sweep(); assert.equal(v.sent.length, n); assert.equal(v.state(), S.ENDED);
+  v.at("18:31"); await v.f.sweep(); const n = v.sent.length; v.at("18:31", 29); await v.f.sweep(); assert.equal(v.sent.length, n); assert.equal(v.state(), S.ENDED);
 });
 test("không món nào có ảnh: báo lý do, không có nút", async () => { const w = world(); w.noPhoto = { has: () => true }; await w.f.receive({ id: "a1", text: TEXT }); assert.ok(w.sent[0].content.includes("không có ảnh trên Drive")); assert.ok(!w.sent[0].components); });
 test("cửa nhận: sai mã, sai kiểu, quá dài, chưa đặt biến đều bị từ chối", async () => {
@@ -284,6 +287,45 @@ test("bấm trước 18:30 mà Discord trả lời sau 18:30: vẫn tính; hai b
   const bam = (w, f, defer) => f.onButton({ customId: "flash:duyet2:a1", channelId: "kenh1", user: { username: "son" }, deferUpdate: defer, editReply: async (p) => Object.assign(w.sent[0], p), followUp: async () => {} });
   const w = await world3(); w.at("18:29"); await bam(w, w.f, async () => { w.at("18:30"); await w.f.sweep(); }); assert.equal(w.state(), S.APPROVED); await w.f.sweep(); assert.equal(posted().length, 1); assert.equal(w.state(), S.POSTED);
   const v = await world3(); await bam(v, v.f, async () => { throw new Error("đã nhận"); }); assert.equal(v.state(), S.WAIT); await v.press("duyet2", "a1"); assert.equal(v.state(), S.APPROVED);
+});
+
+/* ===== Video từng món ===== */
+const trangThaiVideo = (w) => JSON.parse(w.tab[1][3]).map((x) => x.video);
+const xemVideo = (w) => w.video.filter((m) => !m.deleted);
+test("chọn xong thì gửi video từng món để xem; tới giờ story chung lên trước, video lên ở lượt sau, mỗi món một lần", async () => {
+  const w = await world3(); await w.press("duyet2", "a1"); await w.f.filmed(); assert.equal(xemVideo(w).length, 1); assert.deepEqual(w.video[0].files.map((f) => String(f.attachment)), ["video:A2:p2,p10", "video:B2:p2,p10"]); assert.ok(w.video[0].content.includes("phương án 2")); assert.deepEqual(w.video[0].allowedMentions, { parse: [] });
+  w.at("18:30"); await w.f.sweep(); assert.equal(posted().length, 1); assert.deepEqual(postedVideos(), []); assert.deepEqual(trangThaiVideo(w), ["chờ", "chờ"]);
+  w.at("18:31"); await w.f.sweep(); await w.f.sweep(); await w.make().sweep(); assert.equal(postedVideos().length, 2); assert.equal(posted().length, 1); assert.deepEqual(trangThaiVideo(w), ["đã đăng", "đã đăng"]); assert.ok(w.last().content.includes("Đã đăng 2 video"));
+  for (const c of ig.calls.filter((x) => x[0] === "tao")) assert.equal(c[2].mediaType, "STORIES"); w.at("18:31", 29); await w.f.sweep(); assert.equal(w.state(), S.ENDED);
+});
+test("đổi phương án hoặc bỏ: gỡ video cũ, chỉ còn video của lựa chọn mới", async () => {
+  const w = await world3(); await w.press("duyet1", "a1"); await w.f.filmed(); await w.press("duyet3", "a1"); await w.f.filmed(); assert.equal(xemVideo(w).length, 1); assert.ok(xemVideo(w)[0].content.includes("phương án 3")); await w.press("bo", "a1"); assert.equal(xemVideo(w).length, 0);
+  const v = await world3(); await v.press("duyet1", "a1"); await v.press("duyet3", "a1"); await v.f.filmed(); assert.equal(xemVideo(v).length, 1); assert.ok(xemVideo(v)[0].content.includes("phương án 3"));
+  await v.press("bo", "a1"); v.at("18:30"); await v.f.sweep(); v.at("18:31"); await v.f.sweep(); assert.deepEqual(ig.calls, []);
+});
+test("không dựng được video: vẫn duyệt, story chung vẫn lên; món kia vẫn có video, món lỗi thử lại tới 19:00 rồi báo một lần", async () => {
+  const w = await world3(); phim.fail = (it) => it.sku === "A1"; await w.press("duyet1", "a1"); await w.f.filmed(); assert.equal(w.state(), S.APPROVED); assert.equal(w.video[0].files.length, 1); assert.ok(w.video[0].content.includes("ffmpeg hỏng"));
+  w.at("18:30"); await w.f.sweep(); w.at("18:31"); await w.f.sweep(); assert.equal(posted().length, 1); assert.equal(postedVideos().length, 1); const n = w.sent.length; w.at("18:33"); await w.f.sweep(); w.at("18:37"); await w.f.sweep(); assert.equal(w.sent.length, n); assert.equal(postedVideos().length, 1);
+  w.at("19:01"); await w.f.sweep(); await w.f.sweep(); assert.equal(w.sent.length, n + 1); assert.ok(w.last().content.includes("ffmpeg hỏng")); assert.equal(postedVideos().length, 1); assert.equal(w.state(), S.POSTED);
+});
+test("Instagram từ chối video: thử lại; đứt mạng lúc đăng hoặc bot tắt giữa chừng: báo người, không đăng lại", async () => {
+  const toi = async () => { const w = world(); await w.ready(); await w.f.filmed(); await w.f.sweep(); w.at("18:31"); return w; };
+  const w = await toi(); ig.fail["tao-VIDEO-STORIES"] = igErr(400, 9004); await w.f.sweep(); assert.deepEqual(trangThaiVideo(w), ["chờ", "chờ"]); ig.fail = {}; w.at("18:37"); await w.f.sweep(); assert.equal(postedVideos().length, 2);
+  const v = await toi(); ig.fail["dang-c-VIDEO-STORIES"] = igErr(); await v.f.sweep(); ig.fail = {}; w.at("18:40"); await v.f.sweep(); await v.make().sweep(); assert.equal(postedVideos().length, 2); assert.ok(v.last().content.includes("Không rõ video")); assert.deepEqual(trangThaiVideo(v), ["không đăng", "không đăng"]);
+  const u = await toi(); const m = JSON.parse(u.tab[1][3]); m[0].video = "đang đăng"; u.tab[1][3] = JSON.stringify(m); await u.make().sweep(); assert.equal(postedVideos().length, 1); assert.ok(u.last().content.includes("Không rõ video") && u.last().content.includes("Đã đăng 1 video"));
+  const t = await toi(); t.sheetDown = true; await t.f.sweep(); assert.deepEqual(postedVideos(), []);
+});
+test("món vừa bán, hoặc bộ ảnh khác lúc duyệt: không đăng video món đó; hai bản bot chỉ một bản đăng", async () => {
+  const w = world(); await w.ready(); await w.f.filmed(); await w.f.sweep(); w.stock[1][2] = "Hết hàng"; w.at("18:31"); await w.f.sweep(); assert.equal(postedVideos().length, 1); assert.ok(w.last().content.includes("đã hết hàng"));
+  const v = world(); await v.ready(); await v.f.filmed(); v.them.push({ id: "p99", name: "99.jpg" }); await v.f.sweep(); assert.equal(posted().length, 1); v.at("18:31"); await v.f.sweep(); assert.deepEqual(postedVideos(), []); assert.ok(v.last().content.includes("vừa đổi"));
+  const u = world(); await u.ready(); await u.f.filmed(); await u.f.sweep(); u.at("18:31"); u.onGap = () => new Promise((r) => setTimeout(r, 20)); await Promise.all([u.make("aaaa").sweep(), u.make("bbbb").sweep()]); assert.equal(postedVideos().length, 2);
+});
+test("video story không bao giờ thành Reel; nhiều ảnh thì lấy rải đều, ít ảnh thì chạy thêm vòng", async () => {
+  const axios = require("axios"), create = axios.create, gui = []; axios.create = () => ({ post: async (u, p) => { gui.push(p.get("media_type")); throw igErr(400, 1000); } });
+  const that = {}; const f = src("ig.js"); new Function("require", "module", "process", require("fs").readFileSync(f, "utf8"))(require, that, process); axios.create = create;
+  await assert.rejects(that.exports.igCreateMediaContainerWithRetry({ igUserId: "u", pageToken: "t", videoUrl: "v", mediaType: "STORIES" })); assert.deepEqual(gui, ["STORIES"]);
+  const V = {}; new Function("require", "module", "process", require("fs").readFileSync(src("flash-video.js"), "utf8"))((m) => (m === "./flash-image" ? {} : require(m)), V, process);
+  const list = V.exports.spread(Array.from({ length: 43 }, (_, i) => i)); assert.equal(list.length, 10); assert.equal(list[0], 0); assert.equal(list[9], 42); assert.equal(new Set(list).size, 10); assert.equal(V.exports.loopsOf(3), 3); assert.equal(V.exports.loopsOf(8), 1);
 });
 
 (async () => {

@@ -103,8 +103,9 @@ async function prefetchFile(drive, fileId) {
   if (store.isRenderId(fileId)) {
     const buffer = await store.readRender(drive, fileId);
     if (!buffer) throw new Error("ảnh đã đổi nền không còn (bị xoá khỏi folder Drive, hoặc bot khởi động lại mà chưa nối Drive). Mở lại trang sắp xếp và bấm Lên lịch để tạo lại");
-    setBuffered(fileId, buffer, "image/jpeg");
-    return { mimeType: "image/jpeg", size: buffer.length, cached: false };
+    const mimeType = detectMediaType(buffer) || "image/jpeg"; // video flash sale cũng nằm ở đây
+    setBuffered(fileId, buffer, mimeType);
+    return { mimeType, size: buffer.length, cached: false };
   }
 
   // Metadata
@@ -196,7 +197,7 @@ function createMediaHandler({ drive }) {
         const body = await store.readRender(drive, fileId);
         if (!body) { res.statusCode = 404; return res.end("not found"); }
         res.statusCode = 200;
-        res.setHeader("Content-Type", "image/jpeg");
+        res.setHeader("Content-Type", detectMediaType(body) || "image/jpeg");
         res.setHeader("Content-Length", String(body.length));
         return res.end(req.method === "HEAD" ? undefined : body);
       }

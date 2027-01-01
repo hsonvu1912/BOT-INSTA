@@ -82,17 +82,17 @@ async function listAll(drive, params) {
   } while (pageToken);
   return files;
 }
-/** Ảnh JPG đầu tiên trong folder tên = mã món. Drive phân biệt chữ có dấu dựng sẵn / dấu rời nên hỏi cả hai. */
-async function findCover(drive, skus) {
+/** Mọi ảnh JPG, theo thứ tự tên (tấm đầu là ảnh bìa), trong folder tên = mã món. Drive phân biệt chữ có dấu dựng sẵn / dấu rời nên hỏi cả hai. */
+async function findPhotos(drive, skus) {
   for (const sku of skus) {
     const names = [...new Set([sku.normalize("NFC"), sku.normalize("NFD")])].map((n) => `name='${q(n)}'`).join(" or ");
     const folders = await listAll(drive, { q: `mimeType='application/vnd.google-apps.folder' and trashed=false and (${names})`, fields: "nextPageToken, files(id,name)" });
     for (const f of folders) {
-      const photos = (await listAll(drive, { q: `'${f.id}' in parents and trashed=false`, fields: "nextPageToken, files(id,name)" })).filter((x) => isJpeg(x.name)).sort(naturalSortByName);
-      if (photos.length) return photos[0];
+      const photos = (await listAll(drive, { q: `'${f.id}' in parents and trashed=false`, fields: "nextPageToken, files(id,name,md5Checksum)" })).filter((x) => isJpeg(x.name)).sort(naturalSortByName);
+      if (photos.length) return photos;
     }
   }
-  return null;
+  return [];
 }
 async function download(drive, id) {
   return Buffer.from((await drive.files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" })).data);
@@ -131,4 +131,4 @@ function parseOptions(text) {
 /** Một dòng cho mỗi món, để so các phương án với nhau */
 const briefOf = (items) => items.map((x) => `${titleOf(x)}: ${vnd(x.sale)} (từ ${vnd(x.was)})`).join("\n");
 
-module.exports = { parseProposal, parseOptions, briefOf, parseTab, loadStock, matchStock, findCover, download, infoOf, describe, sizeText, titleOf, untilText, vnd, IN_STOCK };
+module.exports = { parseProposal, parseOptions, briefOf, parseTab, loadStock, matchStock, findPhotos, download, infoOf, describe, sizeText, titleOf, untilText, vnd, IN_STOCK };
