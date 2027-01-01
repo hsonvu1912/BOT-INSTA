@@ -49,7 +49,7 @@ function world() {
     list: async ({ q }) => { const m = /name='([^']+)'/.exec(q); return { data: { files: m ? (w.noPhoto.has(m[1]) ? [] : [{ id: `f-${m[1]}`, name: m[1] }]) : [{ id: "v", name: "0.mp4" }, { id: "p10", name: "10.jpg" }, { id: "p2", name: "2.jpg" }] } }; },
     get: async ({ fileId }) => { w.cover = fileId; return { data: new Uint8Array([w.anh || 1]).buffer }; },
   } };
-  const msg = (o) => { const m = { id: `t${w.sent.length + 1}`, ...(typeof o === "string" ? { content: o } : o), edit: async (p) => Object.assign(m, p) }; w.sent.push(m); return m; };
+  const msg = (o) => { const m = { id: `t${w.sent.length + 1}`, ...(typeof o === "string" ? { content: o } : o), edit: async (p) => Object.assign(m, p), delete: async () => { m.deleted = true; } }; w.sent.push(m); return m; };
   const channel = { id: "kenh1", send: async (o) => msg(o), messages: { fetch: async (id) => w.sent.find((m) => m.id === id) } };
   w.paused = false;
   w.make = (me) => { const f = createFlashSale({ client: { channels: { fetch: async () => channel } }, sheets, drive, queueSheetId: "Q", stockSheetId: "KHO", shop: { name: "MAUME", igUserId: "u", pageToken: "t" }, isPaused: () => w.paused, test: w.test, ...(me ? { me } : {}) }); f.T.now = () => w.now; f.T.gap = async () => { await w.onGap?.(); }; return f; };
@@ -258,6 +258,32 @@ test("sổ và nút kiểu cũ (một phương án) vẫn chạy sau khi cập n
     const w = world(); await w.f.receive({ id: "a1", text: TEXT }); w.tab[1][3] = JSON.stringify(JSON.parse(w.tab[1][3]).pa[0]); w.tab[1][2] = st;
     if (st === S.WAIT) await w.press("duyet", "a1"); w.at("18:30"); await w.f.sweep(); assert.equal(posted().length, 1); assert.equal(daDang(w).length, 2);
   }
+});
+
+/* ===== Tin nhắc và lựa chọn bấm sát giờ ===== */
+/** Chen việc vào đúng lúc bot vừa đọc sổ xong */
+const chen = (f, viec) => { const all = f.book.all; let xong = false; f.book.all = async () => { const r = await all(); if (!xong) { xong = true; await viec(); } return r; }; };
+const nhac = (w) => w.sent.filter((m) => /chưa ai duyệt\. Muốn đăng/.test(m.content));
+test("nhắc rồi mới chọn, hoặc bỏ, hoặc tới giờ không ai chọn: gỡ tin nhắc", async () => {
+  for (const act of ["duyet2", "bo", ""]) {
+    const w = await world3(); w.at("17:35"); await w.f.sweep(); await w.f.sweep(); assert.equal(nhac(w).length, 1); assert.ok(!nhac(w)[0].deleted);
+    if (act) await w.press(act, "a1"); assert.equal(!!nhac(w)[0].deleted, !!act);
+    w.at("18:30"); await w.f.sweep(); assert.ok(nhac(w)[0].deleted); assert.equal(w.state(), act === "duyet2" ? S.POSTED : S.SKIPPED); assert.equal(posted().length, act === "duyet2" ? 1 : 0);
+  }
+});
+test("có món vừa đổi nên chưa duyệt được: giữ tin nhắc; gỡ hỏng thì vẫn duyệt", async () => {
+  const w = await world3(); w.at("17:35"); await w.f.sweep(); w.stock[2][2] = "Hết hàng"; await w.press("duyet2", "a1"); assert.equal(w.state(), S.WAIT); assert.ok(!nhac(w)[0].deleted); await w.press("duyet2", "a1"); assert.equal(w.state(), S.APPROVED); assert.ok(nhac(w)[0].deleted);
+  const v = await world3(); v.at("17:35"); await v.f.sweep(); nhac(v)[0].delete = async () => { throw new Error("discord 500"); }; await v.press("duyet1", "a1"); assert.equal(v.state(), S.APPROVED);
+});
+test("chọn đúng lúc bot đang soát sổ: không nhắc nhầm, không bỏ lỡ, đổi phương án thì theo phương án mới", async () => {
+  const w = await world3(); w.at("17:35"); chen(w.f, () => w.press("duyet2", "a1")); await w.f.sweep(); assert.equal(nhac(w).length, 0);
+  const v = await world3(); v.at("18:29"); chen(v.f, async () => { await v.press("duyet2", "a1"); v.at("18:30"); }); await v.f.sweep(); await v.f.sweep(); assert.equal(v.state(), S.POSTED); assert.deepEqual(daDang(v), ["A2", "B2"]);
+  const u = await world3(); await u.press("duyet1", "a1"); u.at("18:29"); chen(u.f, async () => { await u.press("duyet3", "a1"); u.at("18:30"); }); await u.f.sweep(); await u.f.sweep(); assert.equal(posted().length, 1); assert.deepEqual(daDang(u), ["A3", "B3"]);
+});
+test("bấm trước 18:30 mà Discord trả lời sau 18:30: vẫn tính; hai bản bot thì bản chậm nhả chỗ", async () => {
+  const bam = (w, f, defer) => f.onButton({ customId: "flash:duyet2:a1", channelId: "kenh1", user: { username: "son" }, deferUpdate: defer, editReply: async (p) => Object.assign(w.sent[0], p), followUp: async () => {} });
+  const w = await world3(); w.at("18:29"); await bam(w, w.f, async () => { w.at("18:30"); await w.f.sweep(); }); assert.equal(w.state(), S.APPROVED); await w.f.sweep(); assert.equal(posted().length, 1); assert.equal(w.state(), S.POSTED);
+  const v = await world3(); await bam(v, v.f, async () => { throw new Error("đã nhận"); }); assert.equal(v.state(), S.WAIT); await v.press("duyet2", "a1"); assert.equal(v.state(), S.APPROVED);
 });
 
 (async () => {
