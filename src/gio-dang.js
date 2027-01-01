@@ -39,7 +39,7 @@ function noiThoiQuen(dot) {
   return `${SO_NGAY} ngày qua có ${dot.length} đợt drop: ${[...dem].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} (${n} lần)`).join(", ")}. Các giờ đề nghị đã né những khung này.`;
 }
 
-/** Xét một giờ. baiKhac: giờ (DateTime) của các bài theo chủ đề khác đang hẹn hoặc đã đăng. */
+/** Xét một giờ. baiKhac: giờ (DateTime) của mọi bài khác ngoài drop đang hẹn hoặc đã đăng. */
 function xet(t, { items, now, baiKhac = [], dot = cacDot(items, now), shop = "MAUME" }) {
   const cam = (lyDo) => ({ muc: "cam", lyDo }), tranh = (lyDo) => ({ muc: "tranh", lyDo });
   if (!t.isValid) return cam("Giờ không hợp lệ.");
@@ -59,7 +59,7 @@ function xet(t, { items, now, baiKhac = [], dot = cacDot(items, now), shop = "MA
   const vua = items.filter((j) => j.shop === shop && j.batch_id && daDang(j.status)).map((j) => doc(j.published_at)).filter((x) => x.isValid && x <= now);
   if (vua.length) { const c = DateTime.max(...vua); if (t < c.plus({ minutes: SAU })) return cam(`Drop vừa đăng xong lúc ${noi(c)}, nên đợi ít nhất một tiếng.`); }
   const gan = baiKhac.find((x) => Math.abs(x.diff(t, "minutes").minutes) < CACH);
-  if (gan) return cam(`Đã có bài theo chủ đề khác lúc ${noi(gan)}, hai bài nên cách nhau ít nhất 3 tiếng.`);
+  if (gan) return cam(`Đã có bài khác lúc ${noi(gan)}, hai bài nên cách nhau ít nhất 3 tiếng.`);
 
   const p = phut(t), hay = [...dot].reverse().find((d) => d.dau.weekday === t.weekday && p > phut(d.dau) - TRUOC && p < (d.cuoi.hasSame(d.dau, "day") ? phut(d.cuoi) : 1440) + SAU);
   if (hay) return tranh(`${THU[t.weekday][0].toUpperCase()}${THU[t.weekday].slice(1)} quanh giờ này hay có drop, gần nhất là ${noi(hay.dau)}.`);
@@ -68,12 +68,12 @@ function xet(t, { items, now, baiKhac = [], dot = cacDot(items, now), shop = "MA
   if (p < 8 * 60 || p >= 22 * 60) return tranh("Giờ này ít người xem.");
   return { muc: "ok", lyDo: "Không vướng drop nào." };
 }
-/** Những giờ nên đăng sắp tới, mỗi ngày không quá một bài theo chủ đề. */
+/** Những giờ nên đăng sắp tới, mỗi ngày không quá một bài cùng loại (cungLoai, thiếu thì tính mọi bài). */
 function goiY(o, so = 6) {
-  const ra = [], { now, baiKhac = [] } = o, dot = cacDot(o.items, now);
+  const ra = [], { now, baiKhac = [], cungLoai = baiKhac } = o, dot = cacDot(o.items, now);
   for (let d = 0; d < 21 && ra.length < so; d++) for (const [hour, minute] of UNG_VIEN) {
     const t = now.plus({ days: d }).set({ hour, minute, second: 0, millisecond: 0 });
-    if (ra.length >= so || t < now.plus({ minutes: 20 }) || baiKhac.some((x) => x.hasSame(t, "day"))) continue;
+    if (ra.length >= so || t < now.plus({ minutes: 20 }) || cungLoai.some((x) => x.hasSame(t, "day"))) continue;
     const r = xet(t, { ...o, dot }); if (r.muc === "ok") ra.push({ t, lyDo: r.lyDo });
   }
   return ra;

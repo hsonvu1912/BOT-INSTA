@@ -18,6 +18,7 @@ const { createSorter, sorterUrl, PREFIX: SORTER_PREFIX } = require("./sorter");
 const renderStore = require("./render-store");
 const { createFlashSale, PREFIX: FLASH_PREFIX, PATH: FLASH_PATH } = require("./flash-sale");
 const { createBaiChuDe, PATH: CHUDE_PATH } = require("./bai-chu-de");
+const { createBaiViet, PATH: BAIVIET_PATH } = require("./bai-viet");
 
 const {
   parseFolderIdFromUrl, getFolderName, deriveSkuFromFolderName,
@@ -1129,7 +1130,10 @@ async function main() {
   });
 
   // Bài theo chủ đề (3 kênh): tắt hẳn khi chưa đặt BAI_CHU_DE_TOKEN + BAI_CHU_DE_URL. Không đụng QUEUE.
-  const baiChuDe = createBaiChuDe({ sheets, queueSheetId: QUEUE_SHEET_ID, shop: SHOP.MAUME, isPaused: () => isShopPaused("MAUME") });
+  // Bài giới thiệu từng món đi chung sổ và chung đường đăng đó, tắt khi chưa đặt FLASH_SALE_TOKEN.
+  const baiViet = createBaiViet({ client, sheets, drive, queueSheetId: QUEUE_SHEET_ID, stockSheetId: SHOP.MAUME.sheetId });
+  const baiChuDe = createBaiChuDe({ sheets, queueSheetId: QUEUE_SHEET_ID, shop: SHOP.MAUME, isPaused: () => isShopPaused("MAUME"), nguon: baiViet.nguon });
+  baiViet.noiSo(baiChuDe.rieng);
 
   // ===== Discord connection monitoring =====
   client.on("warn", (msg) => console.warn("[DISCORD_WARN]", msg));
@@ -1187,6 +1191,7 @@ async function main() {
           }
           if (u.pathname === FLASH_PATH) return await flashSale.handle(req, res);
           if (u.pathname === CHUDE_PATH || u.pathname.startsWith(`${CHUDE_PATH}/`)) return await baiChuDe.handle(req, res, u);
+          if (u.pathname === BAIVIET_PATH || u.pathname.startsWith(`${BAIVIET_PATH}/`)) return await baiViet.handle(req, res, u);
         } catch (e) {
           console.error("[HTTP] dispatcher error:", e.message);
         }
