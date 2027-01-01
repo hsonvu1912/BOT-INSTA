@@ -38,18 +38,18 @@ function createKenh({ shop, threadsToken, cho = nghi }) {
     async gan() { return ((await get(`${FB}/${shop.igUserId}/media`, { fields: "id,caption,permalink,timestamp", limit: 10, ...tk })).data || []).map((x) => ({ id: x.id, chu: x.caption, link: x.permalink, luc: x.timestamp })); },
   };
 
+  const xongThreads = async (id, t) => { // Threads xử lý ở phía sau, phải hỏi tới khi xong
+    for (let i = 0; i < 30; i++) {
+      const s = await get(`${TH}/${id}`, { fields: "status,error_message", ...t });
+      if (s.status === "FINISHED") return id;
+      if (s.status === "ERROR" || s.status === "EXPIRED") throw new Error(`Threads không nhận bài: ${s.error_message || s.status}`);
+      await cho(3000);
+    }
+    throw new Error("Threads xử lý quá lâu");
+  };
   const threads = {
     async dang({ caption, anh }) {
-      const t = { access_token: await truocKhiDang(threadsToken) };
-      const xong = async (id) => { // Threads tải ảnh ở phía sau, phải hỏi tới khi xong
-        for (let i = 0; i < 30; i++) {
-          const s = await get(`${TH}/${id}`, { fields: "status,error_message", ...t });
-          if (s.status === "FINISHED") return id;
-          if (s.status === "ERROR" || s.status === "EXPIRED") throw new Error(`Threads không nhận ảnh: ${s.error_message || s.status}`);
-          await cho(3000);
-        }
-        throw new Error("Threads xử lý ảnh quá lâu");
-      };
+      const t = { access_token: await truocKhiDang(threadsToken) }, xong = (id) => xongThreads(id, t);
       const cha = await truocKhiDang(async () => {
         if (anh.length === 1) return xong((await post(`${TH}/me/threads`, { media_type: "IMAGE", image_url: anh[0], text: caption, ...t })).id);
         const con = [];
@@ -58,6 +58,16 @@ function createKenh({ shop, threadsToken, cho = nghi }) {
         return xong((await post(`${TH}/me/threads`, { media_type: "CAROUSEL", children: con.join(","), text: caption, ...t })).id);
       });
       return { id: (await luotDang(() => post(`${TH}/me/threads_publish`, { creation_id: cha, ...t }))).id };
+    },
+    /** Viết tiếp dưới bài (hoặc bình luận) của chính mình. Mã Threads phải có quyền threads_manage_replies. */
+    async traLoi({ id, chu }) {
+      const t = { access_token: await truocKhiDang(threadsToken) };
+      const c = await truocKhiDang(async () => xongThreads((await post(`${TH}/me/threads`, { media_type: "TEXT", text: chu, reply_to_id: id, ...t })).id, t));
+      return { id: (await luotDang(() => post(`${TH}/me/threads_publish`, { creation_id: c, ...t }))).id };
+    },
+    /** true: mã Threads được viết bình luận. false: thiếu quyền. null: chưa hỏi được. Chỉ đọc hạn mức, không đăng gì. */
+    async coBinhLuan() {
+      try { await get(`${TH}/me/threads_publishing_limit`, { fields: "reply_quota_usage", access_token: await threadsToken() }); return true; } catch (e) { const ma = e.response?.data?.error?.code; return ma === 10 || (ma >= 200 && ma < 300) ? false : null; }
     },
     async gan() { return ((await get(`${TH}/me/threads`, { fields: "id,text,permalink,timestamp", limit: 10, access_token: await threadsToken() })).data || []).map((x) => ({ id: x.id, chu: x.text, link: x.permalink, luc: x.timestamp })); },
   };
@@ -80,6 +90,6 @@ function createKenh({ shop, threadsToken, cho = nghi }) {
     const l = await kenh[k].gan();
     return l.find((x) => (id ? String(x.id) === String(id) : (x.chu || "").trim() === caption.trim() && Date.parse(String(x.luc).replace("+0000", "Z")) >= tu - 60 * 1000)) || null;
   }
-  return { dang: (k, bai) => kenh[k].dang(bai), tim };
+  return { dang: (k, bai) => kenh[k].dang(bai), tim, traLoi: threads.traLoi, coBinhLuan: threads.coBinhLuan };
 }
 module.exports = { createKenh };

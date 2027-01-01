@@ -59,9 +59,10 @@ node flash-sale.test.js   # thử không cần mạng
 
 ## Bài giới thiệu từng món (Màu Mè)
 
-Mỗi sáng trạm `discord-relay` gửi 4 bài vào kênh marketing, mỗi bài ba bản chữ cho Instagram, Threads, Facebook. Trạm gọi `POST /bai-viet` để bot cất bài vào tab `BAI_VIET`, rồi gắn vào tin Discord một link riêng của bài đó. Bấm link mở trang `sua-chu`: sửa chữ, sửa ảnh, chọn kênh, chọn giờ, bấm **Chốt**. Lịch nằm chung tab `BAI_CHU_DE` với bài theo chủ đề nên hai loại tự né nhau và cùng né drop. Tới giờ bot soát kho, món đã bán thì không đăng, rồi báo kết quả vào Discord.
+Mỗi sáng trạm `discord-relay` gửi 4 bài vào kênh marketing, mỗi bài một nội dung cho cả ba kênh. Trạm gọi `POST /bai-viet` để bot cất bài vào tab `BAI_VIET`, rồi gắn vào tin Discord một link riêng của bài đó. Bấm link mở trang `sua-chu`: sửa chữ, sửa ảnh, chọn kênh, chọn giờ, bấm **Chốt**. Lịch nằm chung tab `BAI_CHU_DE` với bài theo chủ đề nên hai loại tự né nhau và cùng né drop. Tới giờ bot soát kho, món đã bán thì không đăng, rồi báo kết quả vào Discord.
 
 - **Không ai bấm Chốt thì không có gì được đăng.**
+- Instagram và Facebook đăng nguyên bài. Threads chỉ cho 500 ký tự nên bot đăng phần đầu kèm ảnh, rồi tự viết phần sau thành bình luận nối tiếp (`src/tach-threads.js`). Việc này cần mã Threads có quyền `threads_manage_replies`; thiếu quyền thì bài vẫn lên, bot nhắn phần còn lại vào Discord để dán tay.
 - Ai có link trong tin Discord là sửa và chốt được bài đó, giống nút duyệt flash sale. Chốt hay huỷ đều báo vào kênh. Bài quá 30 ngày thì không chốt được nữa.
 - Chìa khoá trong link tính từ `FLASH_SALE_TOKEN`, không cần đặt thêm biến nào. Thiếu mã đó thì tính năng tắt; đổi mã thì link cũ hết dùng.
 

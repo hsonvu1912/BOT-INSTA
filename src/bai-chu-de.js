@@ -19,6 +19,7 @@ const { driveDirectDownloadUrl } = require("./drive");
 const { fetchAllJobs } = require("./queue");
 const { isRateLimitError } = require("./ig");
 const { createKenh } = require("./kenh-dang");
+const { tachThreads } = require("./tach-threads");
 const { ZONE, doc, noi, cacDot, noiThoiQuen, xet, goiY } = require("./gio-dang");
 
 const TAB = "BAI_CHU_DE", PATH = "/bai-chu-de";
@@ -27,7 +28,7 @@ const S = { HEN: "hen", DANG: "dang", XONG: "xong", HUY: "huy", LOI: "loi" };
 const KENH = ["ig", "threads", "fb"], TEN = { ig: "Instagram", threads: "Threads", fb: "Facebook" };
 const TRE = 45; // quá giờ hẹn chừng này mà chưa đăng được kênh nào thì dời sang giờ kế
 const LAN = 3, GIAN = 5, GIAN_RL = 30; // mỗi kênh thử tối đa 3 lần, cách 5 phút; Instagram báo quá lượt thì cách 30 phút
-const DAI = { ig: 2200, threads: 500, fb: 5000 }; // ký tự mỗi kênh
+const DAI = 2200; // Instagram cho tối đa 2200 ký tự; bài giới thiệu món dài hơn 500 thì phần sau xuống bình luận Threads
 const DOI_TOI_DA = 6; // dời quá nhiều lần thì thôi, gọi người
 const GIU = 15; // bản bot khác giữ chỗ quá chừng này phút thì coi như đã tắt
 const ME = crypto.randomBytes(4).toString("hex");
@@ -75,7 +76,7 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
   const goi = async (duong, than) => (await axios({ url: env("BAI_CHU_DE_URL").replace(/\/$/, "") + duong, method: than ? "POST" : "GET", data: than, headers: { authorization: `Bearer ${env("BAI_CHU_DE_TOKEN")}` }, timeout: 240 * 1000, ...(than ? {} : { responseType: "arraybuffer", maxContentLength: 9e6 }) })).data;
   const rieng = (row) => !!nguon && nguon.la(row.ma); // bài giới thiệu món: ảnh, soát kho, báo tin đều do bot tự lo, không qua công cụ
   const bao = (row, loai, tin) => retry(() => (rieng(row) ? nguon.ketQua(row, loai, tin, tomTat(row)) : goi("/bot/ket-qua", { id: row.id, loai, tin, kenh: loai === "xong" ? tomTat(row) : {} }))).catch((e) => log(`${row.id}: không báo được kết quả: ${short(e)}`));
-  const cauCua = (row, k) => (rieng(row) ? JSON.parse(row.caption)[k] : row.caption); // bài giới thiệu món có chữ riêng cho từng kênh
+  const phanThreads = (row) => (rieng(row) ? tachThreads(row.caption) : [row.caption]), cauCua = (row, k) => (k === "threads" ? phanThreads(row)[0] : row.caption);
 
   const noiKenh = (v) => ({ cho: "Chờ đăng", dang: "Đang đăng", ok: "Đã đăng", hong: `Chưa lên được: ${v.tin}`, bo: `Không đăng được: ${v.tin}`, khongro: `Không rõ đã lên chưa, mở kênh xem giúp. ${v.tin || ""}`.trim() })[v.t] || "Chờ đăng";
   const tomTat = (row) => Object.fromEntries(row.kn.map((k) => [k, { link: row[k].t === "ok" ? row[k].link : "", tin: noiKenh(row[k]) }]));
@@ -94,7 +95,6 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
     if (q.get("xet")) return xet(doc(q.get("xet")), bc);
     return { gio: goiY(bc).map((x) => ({ gio: x.t.toFormat("yyyy-MM-dd'T'HH:mm"), lyDo: x.lyDo })), thoiQuen: noiThoiQuen(cacDot(bc.items, bc.now)), bai: rows.filter((r) => !rieng(r)).slice(-60).map(raNgoai) };
   }
-  /** caption: một câu chung (công cụ) hoặc { ig, threads, fb } (bài giới thiệu món). */
   async function nhan(b) {
     const ta = rieng({ ma: String(b.ma || "") }); if (ta) return nhanRieng(b);
     const kn = KENH.filter((k) => Array.isArray(b.kenh) && b.kenh.includes(k)), gio = doc(b.gio), so = b.soAnh || {}, cau = typeof b.caption === "string" ? b.caption.trim() : "";
@@ -104,15 +104,12 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
     return ghiLich(b, { kn, gio, so, cau });
   }
   async function nhanRieng(b) {
-    const kn = KENH.filter((k) => Array.isArray(b.kenh) && b.kenh.includes(k)), gio = doc(b.gio), cau = {};
+    const kn = KENH.filter((k) => Array.isArray(b.kenh) && b.kenh.includes(k)), gio = doc(b.gio), cau = typeof b.chu === "string" ? b.chu.normalize("NFC").trim() : "";
     if (!/^[\w-]{8,60}$/.test(b.id || "") || !/^[\w-]{1,40}$/.test(b.ma || "") || !gio.isValid) throw LOI(400, "Thiếu thông tin bài.");
     if (!kn.length) throw LOI(400, "Chọn ít nhất một kênh.");
-    for (const k of kn) {
-      cau[k] = typeof b.chu?.[k] === "string" ? b.chu[k].trim() : ""; if (!cau[k]) throw LOI(400, `Bản ${TEN[k]} đang trống.`);
-      if (cau[k].length > DAI[k]) throw LOI(400, `Bản ${TEN[k]} dài ${cau[k].length} ký tự, tối đa ${DAI[k]}.`);
-    }
+    if (!cau) throw LOI(400, "Bài đang trống chữ."); if (cau.length > DAI) throw LOI(400, `Bài dài ${cau.length} ký tự, tối đa ${DAI}.`);
     const n = b.tep?.length; if (!Number.isInteger(n) || n < 1 || n > 20) throw LOI(400, "Số ảnh không đúng.");
-    return ghiLich(b, { kn, gio, so: { ig: n, fb: n, tep: b.tep }, cau: JSON.stringify(cau) });
+    return ghiLich(b, { kn, gio, so: { ig: n, fb: n, tep: b.tep }, cau });
   }
   async function ghiLich(b, { kn, gio, so, cau }) {
     const rows = await retry(() => book.all()); if (rows.some((r) => r.id === b.id)) return { ok: true }; // gửi lại cùng một lần chốt thì thôi
@@ -183,11 +180,24 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
     }
     if (kq) { // từ đây bài ĐÃ lên: lỗi phía sau không được quay lại bước đăng
       const link = kq.link || (await kenh.tim(k, { id: kq.id }).catch(() => null))?.link || { ig: "https://www.instagram.com/maume.decor/", threads: "https://www.threads.net/@maume.decor", fb: `https://www.facebook.com/${kq.id}` }[k];
-      log(`${row.id}: ${k} đã đăng ${kq.id}`); return retry(() => book.set(row, { [k]: { t: "ok", id: String(kq.id), link } }), 5);
+      log(`${row.id}: ${k} đã đăng ${kq.id}`); await retry(() => book.set(row, { [k]: { t: "ok", id: String(kq.id), link } }), 5);
+      return k === "threads" ? binhLuan(row) : undefined;
     }
     log(`${row.id}: ${k} hỏng lần ${lan}: ${short(loi)}`);
     return retry(() => book.set(row, { [k]: lan >= LAN ? { t: "bo", lan, tin: short(loi) } : { t: "hong", lan, tin: short(loi), sau: tu + (isRateLimitError(loi) ? GIAN_RL : GIAN) * 60000 } }));
   }
+
+  /** Phần sau của bài trên Threads, nối tiếp nhau dưới bài chính. `bl` là số bình luận chắc chắn đã lên. Hỏng hay bot tắt giữa chừng thì ket() đưa phần thiếu cho người dán tay, KHÔNG tự gửi lại. */
+  async function binhLuan(row) {
+    let cha = row.threads.id;
+    for (const [i, chu] of phanThreads(row).slice(1).entries()) {
+      let kq = null, loi = null;
+      for (let lan = 1; lan <= LAN && !kq; lan++) { await T.gap(5000 * lan); try { kq = await kenh.traLoi({ id: cha, chu }); } catch (e) { loi = e; if (!e.notPosted) break; } }
+      if (!kq) { log(`${row.id}: threads hỏng bình luận ${i + 1}: ${short(loi)}`); return retry(() => book.set(row, { threads: { ...row.threads, tin: short(loi) } })); }
+      cha = String(kq.id); await retry(() => book.set(row, { threads: { ...row.threads, bl: i + 1 } }), 5);
+    }
+  }
+  const thieuBinhLuan = (row) => (row.threads.t === "ok" ? phanThreads(row).slice(1 + (row.threads.bl || 0)) : []);
 
   async function lam(row, rows) {
     const gio = doc(row.gio), tre = T.now().diff(gio, "minutes").minutes, daLen = row.kn.some((k) => row[k].t !== "cho");
@@ -210,6 +220,7 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
   }
   async function ket(row) {
     const ok = row.kn.filter((k) => row[k].t === "ok").length; await retry(() => book.set(row, { trang_thai: ok ? S.XONG : S.LOI, giu: "" }), 5); log(`${row.id}: xong ${ok}/${row.kn.length} kênh`);
+    const thieu = thieuBinhLuan(row); if (thieu.length) row.thieu = { phan: thieu, vi: row.threads.tin || "bot khởi động lại giữa chừng" };
     await bao(row, ok ? "xong" : "loi", ok ? row.ghi_chu : `không lên được kênh nào. ${row.kn.map((k) => `${TEN[k]}: ${noiKenh(row[k])}`).join(" ")}`);
   }
 
@@ -230,12 +241,14 @@ function createBaiChuDe({ sheets, queueSheetId, shop, isPaused = () => false, me
   }
   const safeSweep = async () => { if (dangSoat) return; dangSoat = true; try { await sweep(); } catch (e) { console.error(`[CHUDE] soát lỗi: ${short(e)}`); } finally { dangSoat = false; } };
   /* ===== Cho src/bai-viet.js dùng chung sổ ===== */
+  let quyen = null; // mã Threads có được viết bình luận không; hỏi lại sau một giờ
   const rieng_ = {
+    async coBinhLuan() { const t = T.now().toMillis(); if (!quyen || t - quyen.luc > 3600000) quyen = { luc: t, co: await kenh.coBinhLuan().catch(() => null) }; return quyen.co; },
     chot: (b) => lanLuot(() => nhan(b)), huy: (id) => lanLuot(() => huy({ id })),
     async xem(ma, gio) {
       const rows = await retry(() => book.all()), row = rows.filter((r) => r.ma === ma && r.trang_thai !== S.HUY).at(-1), bc = await boiCanh(rows, row?.trang_thai === S.HEN ? row.id : "", true);
       if (gio !== undefined) return xet(doc(gio), bc);
-      return { gio: goiY(bc).map((x) => ({ gio: x.t.toFormat("yyyy-MM-dd'T'HH:mm"), noi: noi(x.t) })), lich: row ? { ...raNgoai(row), noi: noi(doc(row.gio)), caption: JSON.parse(row.caption), kn: row.kn } : null };
+      return { gio: goiY(bc).map((x) => ({ gio: x.t.toFormat("yyyy-MM-dd'T'HH:mm"), noi: noi(x.t) })), lich: row ? { ...raNgoai(row), noi: noi(doc(row.gio)), kn: row.kn } : null };
     },
   };
   function init() { if (!enabled() && !nguon?.bat()) return log("tắt (chưa đặt BAI_CHU_DE_TOKEN, BAI_CHU_DE_URL)"); log("bật"); setInterval(safeSweep, 60 * 1000); safeSweep(); }

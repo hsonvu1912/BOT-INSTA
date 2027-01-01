@@ -1,8 +1,8 @@
 /**
- * bai-viet — bài giới thiệu từng món (Gemini viết, Claude làm ảnh), mỗi bài ba bản chữ cho Instagram, Threads, Facebook (2/1/2027).
+ * bai-viet — bài giới thiệu từng món (Gemini viết, Claude làm ảnh), mỗi bài một nội dung cho cả Instagram, Threads, Facebook (2/1/2027).
  *
  *   trạm chuyển tin POST /bai-viet → tab BAI_VIET, trả về chìa khoá của riêng bài đó → trạm gắn vào link trong tin Discord
- *   → người bấm link mở trang sửa bài (repo sua-chu): sửa chữ, chọn kênh, chọn giờ, bấm chốt → trang gửi ảnh đã vẽ xong và ba bản chữ về đây
+ *   → người bấm link mở trang sửa bài (repo sua-chu): sửa chữ, chọn kênh, chọn giờ, bấm chốt → trang gửi ảnh đã vẽ xong và chữ về đây
  *   → tab BAI_CHU_DE, chung sổ với bài theo chủ đề → tới giờ src/bai-chu-de.js soát drop, soát kho rồi đăng → báo kết quả vào Discord.
  *
  * NGUYÊN TẮC
@@ -20,7 +20,7 @@ const { ZONE, doc, noi } = require("./gio-dang");
 const PATH = "/bai-viet", TAB = "BAI_VIET", DAU = "bv-", COLS = ["id", "tao_luc", "sku", "tieu_de", "du_lieu"];
 const TRANG = "https://hsonvu1912.github.io"; // nơi đặt trang sửa bài
 const HAN = 30; // ngày: bài cũ hơn thì không chốt được nữa
-const KENH = ["ig", "threads", "fb"], TEN = { ig: "Instagram", threads: "Threads", fb: "Facebook" };
+const TEN = { ig: "Instagram", threads: "Threads", fb: "Facebook" };
 const ID = /^[\w-]{8,36}$/, MAX_TIN = 40 * 1024, MAX_ANH = 6 * 1024 * 1024;
 const env = (k) => (process.env[k] || "").trim();
 const bat = () => !!env("FLASH_SALE_TOKEN");
@@ -84,15 +84,19 @@ function createBaiViet({ client, sheets, drive, queueSheetId, stockSheetId, khoD
     async anh(row, i) { const [id, f] = row.so_anh.tep[i - 1]; if (f) store.learn({ drive: { [id]: f } }); const b = await store.readRender(drive, id); if (!b) throw new Error("ảnh không còn"); return b; },
     async ketQua(row, loai, tin, kenh) {
       const bai = await baiCua(row), link = row.kn.map((k) => (kenh[k].link ? `[${TEN[k]}](${kenh[k].link})` : `${TEN[k]}: ${kenh[k].tin}`)).join(" · ");
+      if (row.thieu) { // mỗi phần một tin cho dễ chép trên điện thoại
+        await bao(bai, `💬 ${ten(bai)}: Threads mới lên phần đầu, bot chưa viết được ${row.thieu.phan.length} bình luận phía sau (${row.thieu.vi}). Mở [bài Threads](${row.threads.link}) xem rồi dán giúp các phần dưới đây:`);
+        for (const p of row.thieu.phan) await bao(bai, p);
+      }
       await bao(bai, loai === "xong" ? `✅ Đã đăng ${ten(bai)}\n${link}` : `${loai === "doi" ? "↪️" : "⚠️"} ${ten(bai)}: ${tin}`);
     },
   };
 
   /* ===== Cửa vào ===== */
   async function nhan(b) {
-    const chu = {}; for (const k of KENH) chu[k] = String(b.chu?.[k] || "").trim().slice(0, 5000);
+    const chu = typeof b.chu === "string" ? b.chu.trim().slice(0, 5000) : "";
     const vat = (x) => (x && typeof x === "object" ? x : {}), ma = vat(b.ma), mang = vat(b.mang); // { số ảnh: mã Drive }, { m1: [link, tác giả, giấy phép] }
-    if (!ID.test(b.id || "") || !b.sku || !b.t || !Object.values(chu).some(Boolean) || !Array.isArray(b.bo) || !b.bo.length || b.bo.length > 20) throw LOI(400, "Thiếu thông tin bài.");
+    if (!ID.test(b.id || "") || !b.sku || !b.t || !chu || !Array.isArray(b.bo) || !b.bo.length || b.bo.length > 20) throw LOI(400, "Thiếu thông tin bài.");
     if (!(await retry(() => book.tim(b.id)))) {
       const du = JSON.stringify({ t: String(b.t).slice(0, 200), bo: b.bo, ma, mang, chu, kenhDiscord: /^\d{15,22}$/.test(b.kenhDiscord || "") ? b.kenhDiscord : "" });
       if (du.length > 45000) throw LOI(413, "Dài quá."); // một ô Google Sheet chứa tối đa 50.000 ký tự
@@ -134,7 +138,7 @@ function createBaiViet({ client, sheets, drive, queueSheetId, stockSheetId, khoD
       }
       if (!ID.test(id) || !khop(khoa, `Bearer ${ky(id)}`)) return tra(403, { loi: "Link này không đúng. Bấm lại link trong Discord." });
       const bai = await layBai(id);
-      if (req.method === "GET" && !viec) { const { kenhDiscord: _, ...b } = bai.du_lieu; return tra(200, { bai: b, ...(await so.xem(DAU + id)) }); }
+      if (req.method === "GET" && !viec) { const { kenhDiscord: _, ...b } = bai.du_lieu; const [x, binhLuan] = await Promise.all([so.xem(DAU + id), so.coBinhLuan()]); return tra(200, { bai: b, ...x, binhLuan }); }
       if (req.method === "GET" && viec === "xet") return tra(200, await so.xem(DAU + id, u.searchParams.get("gio") || ""));
       if (req.method === "POST" && viec === "anh") return tra(200, await anh(bai, await doc_(req, MAX_ANH)));
       if (req.method === "POST" && viec === "chot") return tra(200, await chot(bai, await json(req, MAX_TIN)));
