@@ -178,6 +178,13 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     catch (e) { log(`không sửa được tin cũ: ${short(e)}`); }
   }
 
+  /** Tin nhắc "chưa ai duyệt": mã tin nằm ở ghi_chu. Có người chọn hay bỏ rồi thì gỡ, kẻo đọc lại tưởng chưa duyệt. */
+  const reminderOf = (note) => (/^đã nhắc (\S+)$/.exec(note) || [])[1];
+  async function dropReminder(channelOf, id) {
+    if (!id) return;
+    try { await (await (await channel(channelOf)).messages.fetch(id)).delete(); } catch (e) { log(`không gỡ được tin nhắc: ${short(e)}`); }
+  }
+
   /* ===== Nhận đề xuất ===== */
   async function receive({ id, text }) {
     const options = D.parseOptions(text);
@@ -199,7 +206,7 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       return void (await tell(ch, `⚡ Flash sale ${shop.name}: chưa dựng được ảnh, chưa đăng gì. Lỗi: ${short(e)}`).catch(() => {}));
     }
     // Đề xuất cũ chưa ai bấm thì khép lại, tránh hai tin cùng còn nút
-    for (const r of rows.filter((x) => x.trang_thai === S.WAIT)) { await book.set(r, { trang_thai: S.REPLACED }); await closeMessage(r, "⚡ Đề xuất này đã thay bằng bản mới hơn, chưa đăng gì."); }
+    for (const r of rows.filter((x) => x.trang_thai === S.WAIT)) { await dropReminder(r.kenh, reminderOf(r.ghi_chu)); await book.set(r, { trang_thai: S.REPLACED }); await closeMessage(r, "⚡ Đề xuất này đã thay bằng bản mới hơn, chưa đăng gì."); }
     await book.add({ id, tao_luc: T.now().toISO(), trang_thai: S.WAIT, mon: ledger(0, built.map((o) => o.items)), kenh: ch.id || channelId(), het_luc: until.toISO() });
     try {
       const m = await ch.send(preview);
@@ -236,28 +243,33 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
     if (!m) return;
     const [, act, num, id] = m, no = Number(num) || 1; // nút kiểu cũ không có số: phương án 1
     // Discord chỉ nhận MỘT lần trả lời cho mỗi lượt bấm: hai bản bot cùng chạy lúc cập nhật thì bản chậm dừng ở đây
-    try { await interaction.deferUpdate(); } catch { return; }
+    // Giữ chỗ và lấy giờ bấm TRƯỚC khi chờ Discord: bấm trước 18:30 là tính, kể cả khi bot soát sổ đúng lúc đó
+    const pressedAt = T.now(), other = busy.size > 0;
+    if (!other) busy.add(id);
+    try { await interaction.deferUpdate(); } catch { if (!other) busy.delete(id); return; }
     const say = (content) => interaction.followUp({ content, allowedMentions: { parse: [] } }).catch((e) => log(`không gửi được tin: ${short(e)}`));
     const edit = (o) => interaction.editReply({ allowedMentions: { parse: [] }, ...o }).catch((e) => log(`không sửa được tin: ${short(e)}`));
-    if (busy.size) return say("Bot đang xử lý một đợt flash sale, đợi chút rồi bấm lại.");
-    busy.add(id);
+    if (other) return say("Bot đang xử lý một đợt flash sale, đợi chút rồi bấm lại.");
     const by = interaction.user?.displayName || interaction.user?.username || "ai đó";
     let row;
     try {
       row = await book.find(id);
       if (row && interaction.channelId !== row.kenh) return await say("Chỉ duyệt được trong kênh mà bot đã gửi bản xem trước.");
       if (!row) return await say("Không tìm thấy đề xuất này trong sổ, chưa đăng gì.");
+      const reminder = reminderOf(row.ghi_chu);
       if (act === "bo" && [S.WAIT, S.APPROVED].includes(row.trang_thai)) {
-        await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by });
+        await book.set(row, { trang_thai: S.SKIPPED, nguoi_bam: by, ghi_chu: "" });
+        await dropReminder(row.kenh, reminder);
         return await edit({ content: `⚡ Flash sale ${shop.name}: ${by} đã bỏ qua, không đăng gì.`, components: [] });
       }
       if (![S.WAIT, S.APPROVED].includes(row.trang_thai)) { await edit({ components: [] }); return await say(`Đề xuất này đang ở trạng thái "${row.trang_thai}".`); }
       const { chon, pa } = readMon(row);
       if (!pa[no - 1]?.length) return await say(`Không có phương án ${no} trong đề xuất này.`);
       if (row.trang_thai === S.APPROVED && chon === no) return await say(pa.length > 1 ? `Phương án ${no} đang được chọn rồi.` : `Đề xuất này đang ở trạng thái "${row.trang_thai}".`);
-      if (T.now() >= slotOf(row)) return await say(`Đã qua giờ đăng ${slotText(slotOf(row))} nên đợt này không đăng nữa.`);
+      if (pressedAt >= slotOf(row)) return await say(`Đã qua giờ đăng ${slotText(slotOf(row))} nên đợt này không đăng nữa.`);
       await edit({ components: [] });
       await approve(row, no, by, { say, show: (o) => interaction.editReply(o) });
+      if (row.trang_thai !== S.WAIT) await dropReminder(row.kenh, reminder);
     } catch (e) {
       console.error(`[FLASH] ${id}: ${short(e)}`);
       if ([S.WAIT, S.APPROVED].includes(row?.trang_thai)) await edit({ components: buttonsOf(row) });
@@ -361,8 +373,13 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
   }
 
   /* ===== Soát định kỳ: tới giờ đăng, chưa ai duyệt, đợt hết giờ, đợt đang đăng thì bot tắt ===== */
-  async function sweepRow(row) {
-    if (busy.has(row.id)) return; // có người vừa bấm nút, để lượt sau
+  async function sweepRow(seen) {
+    if (busy.has(seen.id)) return; // có người vừa bấm nút, để lượt sau
+    let row = seen;
+    if ([S.WAIT, S.APPROVED].includes(seen.trang_thai)) { // sổ có thể đã cũ vài giây: có người vừa chọn thì phải theo lựa chọn mới
+      row = await book.find(seen.id);
+      if (!row || busy.has(row.id)) return;
+    }
     const now = T.now(), st = row.trang_thai;
     if (st === S.POSTING && !heldByOther(row)) {
       await book.set(row, { trang_thai: S.UNSURE, ghi_chu: "bot khởi động lại giữa lúc đăng" });
@@ -373,11 +390,16 @@ function createFlashSale({ client, sheets, drive, queueSheetId, stockSheetId, sh
       busy.add(row.id);
       try { await postDue(row); } finally { busy.delete(row.id); }
     } else if (st === S.WAIT && row.het_luc && now >= slotOf(row)) {
+      const reminder = reminderOf(row.ghi_chu);
       await book.set(row, { trang_thai: S.SKIPPED, ghi_chu: "tới giờ chưa ai duyệt" });
+      await dropReminder(row.kenh, reminder);
       await closeMessage(row, `⚡ Flash sale ${shop.name}: tới ${slotText(slotOf(row))} chưa ai duyệt nên không đăng.`);
     } else if (st === S.WAIT && row.het_luc && !row.ghi_chu && now >= slotOf(row).minus({ minutes: REMIND_MIN }) && DateTime.fromISO(row.tao_luc) < slotOf(row).minus({ minutes: REMIND_MIN })) {
       await book.set(row, { ghi_chu: "đã nhắc" });
-      await tell(await channel(row.kenh), `⏰ Story flash sale ${slotText(slotOf(row))} chưa ai duyệt. Muốn đăng thì bấm chọn ở tin xem trước.`, row.tin_nhan ? { reply: { messageReference: row.tin_nhan, failIfNotExists: false } } : {});
+      const m = await tell(await channel(row.kenh), `⏰ Story flash sale ${slotText(slotOf(row))} chưa ai duyệt. Muốn đăng thì bấm chọn ở tin xem trước.`, row.tin_nhan ? { reply: { messageReference: row.tin_nhan, failIfNotExists: false } } : {});
+      const fresh = await book.find(row.id); // trong lúc gửi có thể có người vừa chọn
+      if (fresh?.trang_thai === S.WAIT && !busy.has(row.id)) await book.set(fresh, { ghi_chu: `đã nhắc ${m.id}` });
+      else await dropReminder(row.kenh, m.id);
     }
   }
   async function sweep() {
