@@ -86,6 +86,7 @@ async function igCreateMediaContainer(payload) {
 
 function buildVideoVariants(payload) {
   const base = { ...payload };
+  if (payload.mediaType === "STORIES") return [base]; // story thì chỉ được là story, thử kiểu khác sẽ thành Reel
   if (payload.isCarouselItem) {
     return [
       { ...base, mediaType: undefined },

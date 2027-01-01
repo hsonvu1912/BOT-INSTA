@@ -104,6 +104,13 @@ function storyLabel(c, it, x, y, h, max) {
   text(c, vnd(it.sale), x, t + ASCENT * 92, 92, { font: "B", color: RED, spacing: -0.02 });
 }
 
+function footer(c, until) {
+  c.fillStyle = INK; c.fillRect(40, 1660, 1000, 2);
+  const s = untilText(until), base = 1683 + ASCENT * 36;
+  text(c, s[0].toUpperCase() + s.slice(1), 40, base, 36, { font: "B" });
+  text(c, "Nhắn tin để mua", 1040, base, 36, { align: "right" });
+}
+
 /** 1080×1920. Chừa 250px trên và 170px dưới cho thanh tên và ô trả lời của Instagram. */
 async function renderStory(items, until, scale = 1) {
   await loadFonts();
@@ -121,10 +128,32 @@ async function renderStory(items, until, scale = 1) {
       storyLabel(c, it, right ? 40 : w + 120, y, h, right ? 960 - w : 920 - w);
     });
   }
-  c.fillStyle = INK; c.fillRect(40, 1660, 1000, 2);
-  const s = untilText(until), base = 1683 + ASCENT * 36;
-  text(c, s[0].toUpperCase() + s.slice(1), 40, base, 36, { font: "B" });
-  text(c, "Nhắn tin để mua", 1040, base, 36, { align: "right" });
+  footer(c, until);
+  return jpeg(cv);
+}
+
+/**
+ * Một khung hình của video từng món, 1080×1920 (kiểu 1, chọn 1/1/2027): chữ flash sale hết bề ngang, ảnh rộng hết khung,
+ * tên shop nhỏ ở góc ảnh. Ảnh 4:5 chỉ mất chút phông ở mép trên và dưới; tỉ lệ khác mà phải xén nhiều thì để nguyên cả tấm.
+ * @param photo Buffer ảnh gốc
+ */
+async function renderSlide(it, photo, until) {
+  await loadFonts();
+  const { cv, c } = start(1080, 1920, 1), im = await loadImage(photo), title = "flash sale 24h";
+  const size = (100 * 1000) / widthOf(c, title, 100, "B", -0.03), base = 250 + size * 0.74;
+  text(c, title, 40 - size * 0.03, base, size, { font: "B", color: RED, spacing: -0.03 });
+  const top = Math.round(base + 36), bottom = 1484, bw = 1000, bh = bottom - top, full = (bw * im.height) / im.width;
+  if (full >= bh && bh / full > 0.85) { const sh = (im.height * bh) / full; c.drawImage(im, 0, (im.height - sh) / 2, im.width, sh, 40, top, bw, bh); }
+  else { const k = Math.min(bw / im.width, bh / im.height), w = im.width * k, h = im.height * k; c.drawImage(im, 40 + (bw - w) / 2, top + (bh - h) / 2, w, h); }
+  text(c, "màumè", 72, bottom - 36, 64, { font: "B", color: RED, spacing: -0.0168 });
+
+  const pw = Math.max(widthOf(c, vnd(it.sale), 92, "B", -0.02), widthOf(c, vnd(it.was), 36)), max = 1000 - pw - 40;
+  const brand = it.brand ? wrap(c, it.brand, max, 36, "B", 2) : [], f2 = it.brand ? "R" : "B"; // cả tên tối đa 3 dòng
+  const L = [...brand.map((s) => [s, "B"]), ...wrap(c, it.name, max, 36, f2, 3 - brand.length).map((s) => [s, f2])];
+  L.forEach(([s, f], i) => text(c, s, 40, 1506 + i * 42 + ASCENT * 36, 36, { font: f }));
+  const ox = 1040 - widthOf(c, vnd(it.was), 36); was(c, vnd(it.was), ox, 1506 + ASCENT * 36, 36);
+  text(c, vnd(it.sale), 1040, 1550 + ASCENT * 92, 92, { font: "B", color: RED, spacing: -0.02, align: "right" });
+  footer(c, until);
   return jpeg(cv);
 }
 
@@ -143,4 +172,4 @@ async function renderSheet(list) {
   return jpeg(cv);
 }
 
-module.exports = { prepare, renderStory, renderSheet, loadFonts, spanOf };
+module.exports = { prepare, renderStory, renderSlide, renderSheet, loadFonts, spanOf };
